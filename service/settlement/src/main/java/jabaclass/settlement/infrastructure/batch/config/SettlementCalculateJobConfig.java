@@ -98,10 +98,10 @@ public class SettlementCalculateJobConfig {
 		""";
 
 	private static final String SELLER_ID_CURSOR_QUERY = """
-		select distinct stc.sellerId
-		from SettlementTargetCalculation stc
-		where stc.settlementMonth = :settlementMonth
-		order by stc.sellerId
+		SELECT DISTINCT seller_id
+		FROM settlement_target_calculations
+		WHERE settlement_month = ?
+		ORDER BY seller_id
 		""";
 
 	@Bean
@@ -268,16 +268,19 @@ public class SettlementCalculateJobConfig {
 
 	@Bean
 	@StepScope
-	public JpaCursorItemReader<UUID> sellerGradeCalculationSellerReader(
-		EntityManagerFactory entityManagerFactory,
+	public JdbcCursorItemReader<UUID> sellerGradeCalculationSellerReader(
+		DataSource dataSource,
 		@Value("#{jobParameters['settlementMonth']}") String settlementMonthParam
 	) {
 		String settlementMonth = SettlementMonthResolver.resolve(settlementMonthParam);
-		return settlementTargetCalculationSellerCursorReader(
-			entityManagerFactory,
-			"sellerGradeCalculationSellerReader",
-			settlementMonth
-		);
+		return new JdbcCursorItemReaderBuilder<UUID>()
+			.name("sellerGradeCalculationSellerReader")
+			.dataSource(dataSource)
+			.sql(SELLER_ID_CURSOR_QUERY)
+			.preparedStatementSetter(statement -> statement.setString(1, settlementMonth))
+			.rowMapper((row, number) -> row.getObject("seller_id", UUID.class))
+			.saveState(true)
+			.build();
 	}
 
 	private JdbcCursorItemReader<SettlementTargetInfo> settlementTargetCursorReader(
@@ -307,20 +310,6 @@ public class SettlementCalculateJobConfig {
 				rs.getBigDecimal("settlement_base_amount"),
 				rs.getTimestamp("occurred_at").toLocalDateTime()
 			))
-			.saveState(true)
-			.build();
-	}
-
-	private JpaCursorItemReader<UUID> settlementTargetCalculationSellerCursorReader(
-		EntityManagerFactory entityManagerFactory,
-		String readerName,
-		String settlementMonth
-	) {
-		return new JpaCursorItemReaderBuilder<UUID>()
-			.name(readerName)
-			.entityManagerFactory(entityManagerFactory)
-			.parameterValues(Map.of("settlementMonth", settlementMonth))
-			.queryString(SELLER_ID_CURSOR_QUERY)
 			.saveState(true)
 			.build();
 	}
@@ -356,7 +345,7 @@ public class SettlementCalculateJobConfig {
 	@Bean
 	@StepScope
 	public ItemStreamReader<SellerGradeCalculationItem> sellerGradeCalculationReader(
-		JpaCursorItemReader<UUID> sellerGradeCalculationSellerReader,
+		JdbcCursorItemReader<UUID> sellerGradeCalculationSellerReader,
 		SettlementTargetCalculationRepository settlementTargetCalculationRepository,
 		SellerGradeRepository sellerGradeRepository,
 		@Value("#{jobParameters['settlementMonth']}") String settlementMonthParam,

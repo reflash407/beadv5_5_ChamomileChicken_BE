@@ -292,6 +292,8 @@ public class SettlementCalculateJobConfig {
 		return new JdbcCursorItemReaderBuilder<SettlementTargetInfo>()
 			.name(readerName)
 			.dataSource(dataSource)
+			.fetchSize(1000)
+			.connectionAutoCommit(false)
 			.sql(TARGET_CURSOR_QUERY)
 			.preparedStatementSetter(ps -> {
 				ps.setString(1, settlementMonth);

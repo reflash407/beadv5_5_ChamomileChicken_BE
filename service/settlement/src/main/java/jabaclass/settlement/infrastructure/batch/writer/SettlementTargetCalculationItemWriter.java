@@ -47,47 +47,21 @@ public class SettlementTargetCalculationItemWriter implements ItemWriter<Settlem
 
 	private void insertCalculations(List<SettlementTargetCalculation> calculations) {
 		LocalDateTime now = LocalDateTime.now();
-		jdbcTemplate.batchUpdate(
-			"""
-				INSERT INTO settlement_target_calculations (
-					id,
-					created_at,
-					updated_at,
-					settlement_target_id,
-					settlement_month,
-					seller_id,
-					settlement_base_amount,
-					applied_promotion_id,
-					applied_promotion_type,
-					applied_fee_rate,
-					original_payment_target_calculation_id,
-					calculated_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-				""",
-			new BatchPreparedStatementSetter() {
-				@Override
-				public void setValues(PreparedStatement ps, int i) throws java.sql.SQLException {
-					SettlementTargetCalculation calculation = calculations.get(i);
-					ps.setObject(1, UUID.randomUUID());
-					ps.setTimestamp(2, Timestamp.valueOf(now));
-					ps.setTimestamp(3, Timestamp.valueOf(now));
-					ps.setObject(4, calculation.getSettlementTargetId());
-					ps.setString(5, calculation.getSettlementMonth());
-					ps.setObject(6, calculation.getSellerId());
-					ps.setBigDecimal(7, calculation.getSettlementBaseAmount());
-					ps.setObject(8, calculation.getAppliedPromotionId());
-					ps.setString(9, calculation.getAppliedPromotionType());
-					ps.setBigDecimal(10, calculation.getAppliedFeeRate());
-					ps.setObject(11, calculation.getOriginalPaymentTargetCalculationId());
-					ps.setTimestamp(12, Timestamp.valueOf(calculation.getCalculatedAt()));
-				}
-
-				@Override
-				public int getBatchSize() {
-					return calculations.size();
-				}
-			}
-		);
+		List<Object[]> rows = calculations.stream()
+			.map(calculation -> new Object[] {
+				UUID.randomUUID(), now, now, calculation.getSettlementTargetId(), calculation.getSettlementMonth(),
+				calculation.getSellerId(), calculation.getSettlementBaseAmount(), calculation.getAppliedPromotionId(),
+				calculation.getAppliedPromotionType(), calculation.getAppliedFeeRate(),
+				calculation.getOriginalPaymentTargetCalculationId(), calculation.getCalculatedAt()
+			})
+			.toList();
+		namedParameterJdbcTemplate.update("""
+			INSERT INTO settlement_target_calculations (
+				id, created_at, updated_at, settlement_target_id, settlement_month, seller_id,
+				settlement_base_amount, applied_promotion_id, applied_promotion_type, applied_fee_rate,
+				original_payment_target_calculation_id, calculated_at
+			) VALUES :rows
+			""", new MapSqlParameterSource("rows", rows));
 	}
 
 	private void updateTargets(List<? extends SettlementTargetCalculationBatchItem> items) {

@@ -1,0 +1,8 @@
+clients:
+  transfer:
+    connect-timeout-ms: ${TRANSFER_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${TRANSFER_READ_TIMEOUT_MS:5000}
+  payout:
+    base-url: ${TOSS_PAYOUT_URL:http://localhost:9006}
+    api-key: ${TOSS_PAYOUT_API_KEY:}
+    security-key: ${TOSS_PAYOUT_SECURITY_KEY:}

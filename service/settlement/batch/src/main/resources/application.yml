@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: settlement-batch
+  config:
+    import:
+      - classpath:settlement-common.yml
+      - classpath:settlement-transfer.yml
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  batch:
+    job:
+      enabled: false
+    jdbc:
+      initialize-schema: never
+
+settlement:
+  batch:
+    calculate:
+      chunk-size: ${SETTLEMENT_BATCH_CALCULATE_CHUNK_SIZE:1000}
+    aggregate:
+      chunk-size: ${SETTLEMENT_BATCH_AGGREGATE_CHUNK_SIZE:30}
+    lock:
+      expire-minutes: ${SETTLEMENT_BATCH_LOCK_EXPIRE_MINUTES:360}

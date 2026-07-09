@@ -1,0 +1,20 @@
+plugins {
+    id 'org.springframework.boot' version '4.0.4'
+}
+
+dependencies {
+    implementation project(':service:settlement:core')
+    implementation 'org.springframework.boot:spring-boot-starter-batch-jdbc'
+    implementation 'org.springframework:spring-web'
+    implementation 'org.apache.httpcomponents.client5:httpclient5'
+
+    testCompileOnly 'org.projectlombok:lombok'
+    testAnnotationProcessor 'org.projectlombok:lombok'
+
+    runtimeOnly 'org.postgresql:postgresql'
+    runtimeOnly 'com.h2database:h2'
+}
+
+tasks.named('bootJar') {
+    archiveFileName = 'settlement-batch.jar'
+}

@@ -23,7 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.application.service.FavoriteService;
 import jabaclass.product.application.usecase.FavoriteUseCase;
 import jabaclass.product.common.exception.ApiResponseDto;

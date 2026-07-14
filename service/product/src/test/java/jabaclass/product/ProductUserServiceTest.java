@@ -18,7 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import jabaclass.product.application.acl.SellerRepository;
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.application.service.ProductUserService;
 import jabaclass.product.common.exception.CommonErrorCode;
 import jabaclass.product.domain.model.ProductUser;

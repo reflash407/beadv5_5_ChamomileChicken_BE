@@ -1,6 +1,6 @@
 package jabaclass.product.infrastructure.acl.dto;
 
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.common.exception.CommonErrorCode;
 
 public enum SellerRole {

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.application.usecase.FavoriteUseCase;
 import jabaclass.product.common.exception.CommonErrorCode;
 import jabaclass.product.domain.model.Favorite;

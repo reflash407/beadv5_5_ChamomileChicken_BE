@@ -1,21 +1,10 @@
 package jabaclass.product.application.exception;
 
-import org.springframework.http.HttpStatus;
+import jabaclass.product.common.exception.BusinessException;
 
-public class FileException extends RuntimeException {
+public class FileException extends BusinessException {
 
-    private final FileErrorCode errorCode;
-
-    public FileException(FileErrorCode errorCode) {
-        super(errorCode.getMessage());
-        this.errorCode = errorCode;
-    }
-
-    public FileErrorCode getErrorCode() {
-        return errorCode;
-    }
-
-    public HttpStatus getStatus() {
-        return errorCode.getStatus();
-    }
+	public FileException(FileErrorCode errorCode) {
+		super(errorCode);
+	}
 }

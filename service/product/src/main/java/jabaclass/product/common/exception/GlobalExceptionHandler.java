@@ -1,67 +1,66 @@
 package jabaclass.product.common.exception;
 
 import java.time.format.DateTimeParseException;
+import java.util.stream.Collectors;
 
-import lombok.extern.slf4j.Slf4j;
-
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import jabaclass.product.application.exception.BusinessException;
-import jabaclass.product.application.exception.FileException;
+import jakarta.validation.ConstraintViolationException;
+import lombok.extern.slf4j.Slf4j;
 
-@RestControllerAdvice
 @Slf4j
+@RestControllerAdvice
 public class GlobalExceptionHandler {
 
-	// Validation 에러 처리
-	// request 값의 문제이므로 HttpStatus.BAD_REQUEST로 고정했습니다.
-	@ExceptionHandler(MethodArgumentNotValidException.class)
-	public ResponseEntity<ApiResponseDto<Void>> handleValidationException(MethodArgumentNotValidException ex) {
-
-		String message = ex.getBindingResult().getFieldErrors().stream()
-			.map(fieldError -> fieldError.getDefaultMessage())
-			.collect(java.util.stream.Collectors.joining(", "));
-
-		return ResponseEntity
-			.status(HttpStatus.BAD_REQUEST)
-			.body(ApiResponseDto.fail(HttpStatus.BAD_REQUEST, message));
-	}
-
-	// BusinessException 처리
-	// 서비스 로직의 예외 처리 입니다.
 	@ExceptionHandler(BusinessException.class)
 	public ResponseEntity<ApiResponseDto<Void>> handleBusinessException(BusinessException ex) {
-		return ResponseEntity
-			.status(ex.getStatus())
+		return ResponseEntity.status(ex.getStatus())
 			.body(ApiResponseDto.fail(ex.getStatus(), ex.getMessage()));
 	}
 
-	// 서버 에러 처리
-	// 500 에러에 대한 처리로, 500 고정 해두었습니다
+	@ExceptionHandler(MethodArgumentNotValidException.class)
+	public ResponseEntity<ApiResponseDto<Void>> handleValidationException(MethodArgumentNotValidException ex) {
+		String message = ex.getBindingResult().getFieldErrors().stream()
+			.map(error -> error.getDefaultMessage())
+			.collect(Collectors.joining(", "));
+		if (message.isBlank()) {
+			message = CommonErrorCode.INVALID_PARAMETER.getMessage();
+		}
+		return ResponseEntity.badRequest().body(ApiResponseDto.fail(HttpStatus.BAD_REQUEST, message));
+	}
+
+	@ExceptionHandler({TypeMismatchException.class, HttpMessageNotReadableException.class, ConstraintViolationException.class})
+	public ResponseEntity<ApiResponseDto<Void>> handleInvalidRequest() {
+		CommonErrorCode error = CommonErrorCode.INVALID_PARAMETER;
+		return ResponseEntity.status(error.getStatus())
+			.body(ApiResponseDto.fail(error.getStatus(), error.getMessage()));
+	}
+
+	@ExceptionHandler(DateTimeParseException.class)
+	public ResponseEntity<ApiResponseDto<Void>> handleInvalidDate() {
+		CommonErrorCode error = CommonErrorCode.INVALID_DATE_FORMAT;
+		return ResponseEntity.status(error.getStatus())
+			.body(ApiResponseDto.fail(error.getStatus(), error.getMessage()));
+	}
+
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ApiResponseDto<Void>> handleServerError(Exception ex) {
-		log.error("Internal Server Error", ex); // 예외 스택 트레이스 로깅 추가
-		return ResponseEntity
-			.status(HttpStatus.INTERNAL_SERVER_ERROR)
-			.body(ApiResponseDto.fail(CommonErrorCode.INTERNAL_SERVER_ERROR.getStatus()
-				, CommonErrorCode.INTERNAL_SERVER_ERROR.getMessage()));
-	}
+		if (ex instanceof ErrorResponse response && response.getStatusCode().is4xxClientError()) {
+			HttpStatus status = HttpStatus.valueOf(response.getStatusCode().value());
+			return ResponseEntity.status(status)
+				.body(ApiResponseDto.fail(status, response.getBody().getDetail()));
+		}
 
-	// 날짜 예외 처리 -> 존재하지 않는 날짜
-	@ExceptionHandler(DateTimeParseException.class)
-	public ResponseEntity<?> handleDateParseException() {
-		throw new BusinessException(CommonErrorCode.INVALID_DATE_FORMAT);
-	}
-
-	// file
-	@ExceptionHandler(FileException.class)
-	public ResponseEntity<ApiResponseDto<Void>> handleFileException(FileException ex) {
-		return ResponseEntity
-			.status(ex.getStatus())
-			.body(ApiResponseDto.fail(ex.getStatus(), ex.getMessage()));
+		log.error("요청 처리 실패", ex);
+		CommonErrorCode error = CommonErrorCode.INTERNAL_SERVER_ERROR;
+		return ResponseEntity.status(error.getStatus())
+			.body(ApiResponseDto.fail(error.getStatus(), error.getMessage()));
 	}
 }

@@ -23,7 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import jabaclass.product.application.acl.SellerRepository;
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.application.service.ReviewService;
 import jabaclass.product.application.usecase.ReviewUseCase;
 import jabaclass.product.common.exception.ApiResponseDto;

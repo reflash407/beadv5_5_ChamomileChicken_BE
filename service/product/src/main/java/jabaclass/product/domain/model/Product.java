@@ -7,7 +7,7 @@ import java.util.UUID;
 
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.common.exception.CommonErrorCode;
 import jabaclass.product.domain.model.status.ProductStatus;
 import jabaclass.product.infrastructure.converter.ProductImageItemsConverter;

@@ -11,6 +11,9 @@ import jabaclass.product.domain.model.Product;
 import jabaclass.product.domain.model.status.ProductStatus;
 
 public interface ProductRepository {
+
+	Optional<Product> findByIdWithLock(UUID productId);
+
 	// 상품 등록/수정
 	Product save(Product product);
 
@@ -38,6 +41,10 @@ public interface ProductRepository {
 	Page<Product> findBySellerIdAndStatusAndDeleteDtIsNull(UUID sellerId, ProductStatus status, Pageable pageable);
 
 	// ES 장애 시 DB fallback — 판매자별 키워드 검색
-	Page<Product> findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(UUID sellerId, ProductStatus status,
-		String keyword, Pageable pageable);
+	Page<Product> findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(
+		UUID sellerId,
+		ProductStatus status,
+		String keyword,
+		Pageable pageable
+	);
 }

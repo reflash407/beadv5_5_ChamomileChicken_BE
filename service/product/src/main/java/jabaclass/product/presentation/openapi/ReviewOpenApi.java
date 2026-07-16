@@ -82,5 +82,5 @@ public interface ReviewOpenApi {
 	)
 	@CommonErrorResponses
 	ResponseEntity<ApiResponseDto<ReviewResponseDto>> review(UUID reviewId);
-	
+
 }

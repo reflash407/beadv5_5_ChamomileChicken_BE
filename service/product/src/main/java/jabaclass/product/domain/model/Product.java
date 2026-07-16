@@ -5,8 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
 import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.common.exception.CommonErrorCode;
 import jabaclass.product.domain.model.status.ProductStatus;
@@ -14,7 +12,6 @@ import jabaclass.product.infrastructure.converter.ProductImageItemsConverter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;

@@ -1,9 +1,11 @@
 package jabaclass.product.domain.repository;
 
-import jabaclass.product.infrastructure.elasticsearch.ProductDocument;
+import java.util.List;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import java.util.List;
+
+import jabaclass.product.infrastructure.elasticsearch.ProductDocument;
 
 public interface ProductSearchRepository {
 

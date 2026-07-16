@@ -3,9 +3,6 @@ package jabaclass.product.presentation.controller;
 import java.util.List;
 import java.util.UUID;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -23,6 +20,8 @@ import jabaclass.product.common.exception.ApiResponseDto;
 import jabaclass.product.presentation.dto.request.ReviewRequestDto;
 import jabaclass.product.presentation.dto.response.ReviewResponseDto;
 import jabaclass.product.presentation.openapi.ReviewOpenApi;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @RestController
 @RequestMapping("/api/v1/products")

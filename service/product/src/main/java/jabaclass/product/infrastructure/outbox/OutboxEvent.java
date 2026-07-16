@@ -39,7 +39,8 @@ public class OutboxEvent extends EntityBase {
 
 	private LocalDateTime lastAttemptAt;
 
-	protected OutboxEvent() {}
+	protected OutboxEvent() {
+	}
 
 	public static OutboxEvent create(
 		String aggregateType,

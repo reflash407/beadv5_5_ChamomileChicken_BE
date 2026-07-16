@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 @Repository
 @RequiredArgsConstructor
 public class ReviewRepositoryAdapter implements ReviewRepository {
+
 	private final ReviewJpaRepository reviewJpaRepository;
 
 	@Override

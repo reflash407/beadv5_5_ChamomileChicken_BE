@@ -5,14 +5,11 @@ import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
 
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
 import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.common.exception.CommonErrorCode;
 import jabaclass.product.domain.model.status.ReservedStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;

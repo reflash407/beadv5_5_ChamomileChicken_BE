@@ -6,10 +6,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -20,7 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import jabaclass.product.application.acl.SellerRepository;
+import jabaclass.product.application.dto.FileConfirmResponse;
 import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.application.usecase.ProductUseCase;
 import jabaclass.product.application.usecase.ValidateFileUseCase;
@@ -32,8 +30,8 @@ import jabaclass.product.domain.repository.ProductRepository;
 import jabaclass.product.domain.repository.ProductSearchRepository;
 import jabaclass.product.infrastructure.acl.dto.response.UserResponseDto;
 import jabaclass.product.infrastructure.elasticsearch.ProductDocument;
-import jabaclass.product.infrastructure.event.dto.ProductAiSyncedEvent;   // 추가
-import jabaclass.product.infrastructure.event.dto.ProductDeletedEvent;    // 추가
+import jabaclass.product.infrastructure.event.dto.ProductAiSyncedEvent;
+import jabaclass.product.infrastructure.event.dto.ProductDeletedEvent;
 import jabaclass.product.infrastructure.event.dto.ProductEventResponseDto;
 import jabaclass.product.infrastructure.event.dto.ProductViewedEvent;
 import jabaclass.product.infrastructure.kafka.ProductEsIndexMessage;
@@ -44,16 +42,18 @@ import jabaclass.product.presentation.dto.request.CreateProductRequestDto;
 import jabaclass.product.presentation.dto.request.SearchProductRequestDto;
 import jabaclass.product.presentation.dto.request.UpdateProductRequestDto;
 import jabaclass.product.presentation.dto.response.DeleteProductResponseDto;
-import jabaclass.product.application.dto.FileConfirmResponse;
 import jabaclass.product.presentation.dto.response.ProductResponseDto;
 import jabaclass.product.presentation.dto.response.ProductSettlementItemResponseDto;
 import jabaclass.product.presentation.dto.response.SearchProductResponseDto;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Service
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
 @Slf4j
 public class ProductService implements ProductUseCase {
+
 	private final ProductRepository productRepository;
 	private final ProductSearchRepository productSearchRepository;
 	private final SellerRepository sellerRepository;
@@ -97,8 +97,10 @@ public class ProductService implements ProductUseCase {
 		publisher.publishEvent(new ProductEventResponseDto(saved.getId()));
 		publisher.publishEvent(ProductAiSyncedEvent.from(saved));           // 추가
 		saveEsSaveOutbox(saved, seller.name());
+
 		return ProductResponseDto.from(saved, seller.name());
 	}
+
 	@Override
 	@Transactional
 	public ProductResponseDto update(UpdateProductRequestDto requestDto, UUID productId, UUID sellerId) {
@@ -133,6 +135,7 @@ public class ProductService implements ProductUseCase {
 		UserResponseDto seller = findBySellerIdOrThrow(sellerId);
 		publisher.publishEvent(ProductAiSyncedEvent.from(product));         // 추가
 		saveEsSaveOutbox(product, seller.name());
+
 		return ProductResponseDto.from(product, seller.name());
 	}
 
@@ -192,7 +195,8 @@ public class ProductService implements ProductUseCase {
 		List<UUID> sellerIds = page.getContent().stream().map(Product::getSellerId).distinct().toList();
 		Map<UUID, String> sellerNameMap = sellerRepository.findSellerList(sellerIds)
 			.map(list -> list.stream()
-				.collect(Collectors.toMap(UserResponseDto::userId, UserResponseDto::name, (existing, replacement) -> existing)))
+				.collect(Collectors.toMap(UserResponseDto::userId, UserResponseDto::name,
+					(existing, replacement) -> existing)))
 			.orElse(Map.of());
 
 		List<ProductResponseDto> content = page.getContent().stream()
@@ -230,8 +234,12 @@ public class ProductService implements ProductUseCase {
 		if (requestDto.title() == null || requestDto.title().isBlank()) {
 			page = productRepository.findBySellerIdAndStatusAndDeleteDtIsNull(sellerId, ProductStatus.ENABLE, pageable);
 		} else {
-			page = productRepository.findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(sellerId,
-				ProductStatus.ENABLE, requestDto.title(), pageable);
+			page = productRepository.findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(
+				sellerId,
+				ProductStatus.ENABLE,
+				requestDto.title(),
+				pageable
+			);
 		}
 
 		if (page.isEmpty()) {
@@ -328,19 +336,31 @@ public class ProductService implements ProductUseCase {
 			if (page.isLast()) {
 				break;
 			}
+
 			pageNum++;
 		}
 
 		log.info("ES 마이그레이션 완료: 총 {}건", totalIndexed);
+
 		return totalIndexed;
 	}
 
 	private void saveEsOutbox(String aggregateId, EsEventType eventType, Object message) {
 		try {
 			String payload = objectMapper.writeValueAsString(message);
-			outboxRepository.save(OutboxEvent.create("PRODUCT", aggregateId, eventType, payload));
+			outboxRepository.save(OutboxEvent.create(
+				"PRODUCT",
+				aggregateId,
+				eventType,
+				payload
+			));
 		} catch (JsonProcessingException e) {
-			log.error("ES outbox 직렬화 실패: type={}, id={}", eventType, aggregateId, e);
+			log.error(
+				"ES outbox 직렬화 실패: type={}, id={}",
+				eventType,
+				aggregateId,
+				e
+			);
 			throw new RuntimeException("ES outbox 직렬화 실패", e);
 		}
 	}

@@ -163,8 +163,12 @@ class ScheduleTest {
 
 	@Test
 	void 존재하지_않는_날짜면_일정_생성에_실패한다() {
-		CreateScheduleRequestDto request = new CreateScheduleRequestDto("2026-02-30", "10:00", "12:00",
-			ReservedStatus.AVAILABLE);
+		CreateScheduleRequestDto request = new CreateScheduleRequestDto(
+			"2026-02-30",
+			"10:00",
+			"12:00",
+			ReservedStatus.AVAILABLE
+		);
 		given(productUseCase.findByIdOrThrow(PRODUCT_ID)).willReturn(product);
 		given(productUseCase.matchProductAndSellerId(PRODUCT_ID, SELLER_ID)).willReturn(product);
 
@@ -198,7 +202,8 @@ class ScheduleTest {
 			eq(LocalTime.parse(createRequest.endTime()))
 		)).willReturn(List.of(schedule));
 
-		assertBusinessException(() -> scheduleService.create(createRequest, PRODUCT_ID, SELLER_ID), HttpStatus.BAD_REQUEST,
+		assertBusinessException(() -> scheduleService.create(createRequest, PRODUCT_ID, SELLER_ID),
+			HttpStatus.BAD_REQUEST,
 			CommonErrorCode.SCHEDULE_CONFLICT);
 	}
 
@@ -215,7 +220,12 @@ class ScheduleTest {
 			eq(SCHEDULE_ID)
 		)).willReturn(List.of());
 
-		SchedulesResponseDto result = scheduleService.update(updateRequest, PRODUCT_ID, SCHEDULE_ID, SELLER_ID);
+		SchedulesResponseDto result = scheduleService.update(
+			updateRequest,
+			PRODUCT_ID,
+			SCHEDULE_ID,
+			SELLER_ID
+		);
 
 		assertThat(result.id()).isEqualTo(SCHEDULE_ID);
 		assertThat(result.startTime()).isEqualTo(LocalTime.of(13, 0));
@@ -228,7 +238,12 @@ class ScheduleTest {
 		given(productUseCase.findByIdOrThrow(PRODUCT_ID)).willReturn(product);
 		given(scheduleRepository.findByIdAndDeleteDtIsNull(SCHEDULE_ID)).willReturn(Optional.empty());
 
-		assertBusinessException(() -> scheduleService.update(updateRequest, PRODUCT_ID, SCHEDULE_ID, SELLER_ID),
+		assertBusinessException(() -> scheduleService.update(
+				updateRequest,
+				PRODUCT_ID,
+				SCHEDULE_ID,
+				SELLER_ID
+			),
 			HttpStatus.NOT_FOUND, CommonErrorCode.SCHDULES_NOT_FOUND);
 	}
 
@@ -256,7 +271,8 @@ class ScheduleTest {
 			.capacity(8)
 			.build();
 		ReflectionTestUtils.setField(secondSchedule, "id", UUID.randomUUID());
-		given(scheduleRepository.findByProductIdAndDeleteDtIsNull(PRODUCT_ID)).willReturn(List.of(schedule, secondSchedule));
+		given(scheduleRepository.findByProductIdAndDeleteDtIsNull(PRODUCT_ID)).willReturn(
+			List.of(schedule, secondSchedule));
 
 		List<SchedulesResponseDto> result = scheduleService.schedulesList(PRODUCT_ID);
 
@@ -286,7 +302,12 @@ class ScheduleTest {
 
 	@Test
 	void 가격이_다르면_가격불일치를_반환한다() {
-		OrderRequestDto request = new OrderRequestDto(SCHEDULE_ID, USER_ID, 3, new BigDecimal("999.99"));
+		OrderRequestDto request = new OrderRequestDto(
+			SCHEDULE_ID,
+			USER_ID,
+			3,
+			new BigDecimal("999.99")
+		);
 		given(scheduleRepository.findByIdAndDeleteDtIsNull(SCHEDULE_ID)).willReturn(Optional.of(schedule));
 		given(productUseCase.findByIdOrThrow(PRODUCT_ID)).willReturn(product);
 
@@ -299,7 +320,12 @@ class ScheduleTest {
 
 	@Test
 	void 재고가_없으면_품절상태를_반환한다() {
-		OrderRequestDto request = new OrderRequestDto(SCHEDULE_ID, USER_ID, 11, PRICE);
+		OrderRequestDto request = new OrderRequestDto(
+			SCHEDULE_ID,
+			USER_ID,
+			11,
+			PRICE
+		);
 		given(scheduleRepository.findByIdAndDeleteDtIsNull(SCHEDULE_ID)).willReturn(Optional.of(schedule));
 		given(productUseCase.findByIdOrThrow(PRODUCT_ID)).willReturn(product);
 		given(scheduleRepository.verification(11, SCHEDULE_ID)).willReturn(0);
@@ -313,7 +339,12 @@ class ScheduleTest {
 
 	@Test
 	void 예약_검증에_성공하면_예약정보를_생성한다() {
-		OrderRequestDto request = new OrderRequestDto(SCHEDULE_ID, USER_ID, 3, PRICE);
+		OrderRequestDto request = new OrderRequestDto(
+			SCHEDULE_ID,
+			USER_ID,
+			3,
+			PRICE
+		);
 		ProductUserResponseDto createdUser = new ProductUserResponseDto(
 			PRODUCT_USER_ID,
 			SCHEDULE_ID,
@@ -384,7 +415,8 @@ class ScheduleTest {
 		OrderValid result = scheduleService.restoringInventory(PRODUCT_USER_ID, ReservationStatus.RELEASED);
 
 		assertThat(result).isEqualTo(OrderValid.MODI_FAIL);
-		then(scheduleRepository).should(never()).restoreCapacity(any(UUID.class), any(Integer.class), any(Integer.class));
+		then(scheduleRepository).should(never())
+			.restoreCapacity(any(UUID.class), any(Integer.class), any(Integer.class));
 	}
 
 	@Test
@@ -504,7 +536,12 @@ class ScheduleTest {
 
 	@Test
 	void 일정_생성요청_DTO_검증에_실패한다() {
-		CreateScheduleRequestDto request = new CreateScheduleRequestDto("", "9:00", "14-00", ReservedStatus.AVAILABLE);
+		CreateScheduleRequestDto request = new CreateScheduleRequestDto(
+			"",
+			"9:00",
+			"14-00",
+			ReservedStatus.AVAILABLE
+		);
 
 		Set<ConstraintViolation<CreateScheduleRequestDto>> violations = validator.validate(request);
 
@@ -516,7 +553,12 @@ class ScheduleTest {
 
 	@Test
 	void 일정_수정요청_DTO_검증에_실패한다() {
-		UpdateScheduleRequestDto request = new UpdateScheduleRequestDto("9:00", "14-00", ReservedStatus.AVAILABLE, 0);
+		UpdateScheduleRequestDto request = new UpdateScheduleRequestDto(
+			"9:00",
+			"14-00",
+			ReservedStatus.AVAILABLE,
+			0
+		);
 
 		Set<ConstraintViolation<UpdateScheduleRequestDto>> violations = validator.validate(request);
 
@@ -530,7 +572,7 @@ class ScheduleTest {
 		assertThatThrownBy(call::invoke)
 			.isInstanceOf(BusinessException.class)
 			.hasMessage(errorCode.getMessage())
-			.extracting(throwable -> ((BusinessException) throwable).getStatus())
+			.extracting(throwable -> ((BusinessException)throwable).getStatus())
 			.isEqualTo(status);
 	}
 

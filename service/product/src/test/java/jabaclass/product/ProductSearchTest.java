@@ -89,7 +89,12 @@ class ProductSearchTest {
 
 	@Test
 	void 키워드가_없으면_전체_ENABLE_상품을_ES에서_조회한다() {
-		SearchProductRequestDto request = new SearchProductRequestDto("", 0, 10, ProductStatus.ENABLE);
+		SearchProductRequestDto request = new SearchProductRequestDto(
+			"",
+			0,
+			10,
+			ProductStatus.ENABLE
+		);
 		Page<ProductDocument> esPage = new PageImpl<>(List.of(doc1, doc2));
 		given(productSearchRepository.findAllEnabled(any(Pageable.class))).willReturn(esPage);
 
@@ -104,7 +109,12 @@ class ProductSearchTest {
 
 	@Test
 	void 키워드가_있으면_ES_검색을_호출한다() {
-		SearchProductRequestDto request = new SearchProductRequestDto("향수", 0, 10, ProductStatus.ENABLE);
+		SearchProductRequestDto request = new SearchProductRequestDto(
+			"향수",
+			0,
+			10,
+			ProductStatus.ENABLE
+		);
 		Page<ProductDocument> esPage = new PageImpl<>(List.of(doc1));
 		given(productSearchRepository.searchByKeyword(eq("향수"), any(Pageable.class))).willReturn(esPage);
 
@@ -119,7 +129,12 @@ class ProductSearchTest {
 
 	@Test
 	void ES_검색결과에는_sellerName이_포함된다() {
-		SearchProductRequestDto request = new SearchProductRequestDto("공방", 0, 10, ProductStatus.ENABLE);
+		SearchProductRequestDto request = new SearchProductRequestDto(
+			"공방",
+			0,
+			10,
+			ProductStatus.ENABLE
+		);
 		Page<ProductDocument> esPage = new PageImpl<>(List.of(doc1, doc2));
 		given(productSearchRepository.searchByKeyword(eq("공방"), any(Pageable.class))).willReturn(esPage);
 
@@ -132,8 +147,14 @@ class ProductSearchTest {
 
 	@Test
 	void 검색_결과가_없으면_빈_리스트를_반환한다() {
-		SearchProductRequestDto request = new SearchProductRequestDto("없는키워드", 0, 10, ProductStatus.ENABLE);
-		given(productSearchRepository.searchByKeyword(any(), any(Pageable.class))).willReturn(new PageImpl<>(List.of()));
+		SearchProductRequestDto request = new SearchProductRequestDto(
+			"없는키워드",
+			0,
+			10,
+			ProductStatus.ENABLE
+		);
+		given(productSearchRepository.searchByKeyword(any(), any(Pageable.class))).willReturn(
+			new PageImpl<>(List.of()));
 
 		SearchProductResponseDto result = productService.searchAll(request);
 
@@ -143,7 +164,12 @@ class ProductSearchTest {
 
 	@Test
 	void 페이지_정보가_올바르게_반환된다() {
-		SearchProductRequestDto request = new SearchProductRequestDto("", 2, 5, ProductStatus.ENABLE);
+		SearchProductRequestDto request = new SearchProductRequestDto(
+			"",
+			2,
+			5,
+			ProductStatus.ENABLE
+		);
 		Page<ProductDocument> esPage = new PageImpl<>(
 			List.of(doc1),
 			org.springframework.data.domain.PageRequest.of(2, 5),

@@ -18,9 +18,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import jabaclass.product.common.exception.BusinessException;
@@ -242,7 +242,8 @@ class FavoriteTest {
 		ReflectionTestUtils.setField(product, "id", PRODUCT_ID);
 
 		given(favoriteRepository.findByUserIdAndDeleteDtIsNull(USER_ID)).willReturn(List.of(favorite, favorite2));
-		given(scheduleRepository.findAllByIdInAndDeleteDtIsNull(List.of(SCHEDULE_ID, scheduleId2))).willReturn(List.of(schedule));
+		given(scheduleRepository.findAllByIdInAndDeleteDtIsNull(List.of(SCHEDULE_ID, scheduleId2))).willReturn(
+			List.of(schedule));
 		given(productRepository.findAllByIdsAndDeleteDtIsNull(List.of(PRODUCT_ID))).willReturn(List.of(product));
 
 		// when
@@ -268,7 +269,8 @@ class FavoriteTest {
 		FavoritesResponseDto response = FavoritesResponseDto.from(favorite);
 		given(favoriteUseCase.createFavorite(2, SCHEDULE_ID, USER_ID)).willReturn(response);
 
-		ResponseEntity<ApiResponseDto<FavoritesResponseDto>> result = favoritesRestController.create(2, SCHEDULE_ID, USER_ID);
+		ResponseEntity<ApiResponseDto<FavoritesResponseDto>> result = favoritesRestController.create(2, SCHEDULE_ID,
+			USER_ID);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		assertThat(result.getBody()).isNotNull();
@@ -278,7 +280,8 @@ class FavoriteTest {
 
 	@Test
 	void 즐겨찾기_삭제_요청이_들어오면_컨트롤러가_유스케이스를_호출한다() {
-		ResponseEntity<ApiResponseDto<FavoritesResponseDto>> result = favoritesRestController.delete(FAVORITE_ID, USER_ID);
+		ResponseEntity<ApiResponseDto<FavoritesResponseDto>> result = favoritesRestController.delete(FAVORITE_ID,
+			USER_ID);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
 		then(favoriteUseCase).should().deleteFavorite(FAVORITE_ID, USER_ID);

@@ -23,6 +23,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import jabaclass.product.application.acl.SellerRepository;
 import jabaclass.product.application.dto.FileConfirmResponse;
 import jabaclass.product.common.exception.BusinessException;
@@ -33,8 +35,6 @@ import jabaclass.product.domain.model.Product;
 import jabaclass.product.domain.model.status.ProductStatus;
 import jabaclass.product.domain.repository.ProductRepository;
 import jabaclass.product.domain.repository.ProductSearchRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import jabaclass.product.infrastructure.acl.dto.response.UserResponseDto;
 import jabaclass.product.infrastructure.event.dto.ProductEventResponseDto;
 import jabaclass.product.infrastructure.outbox.OutboxEvent;
@@ -120,7 +120,8 @@ class ProductCUDTest {
 			LONGITUDE
 		);
 		UUID fileId = UUID.randomUUID();
-		given(validateFileUseCase.validateAndConfirm(any())).willReturn(new FileConfirmResponse(fileId, "user/file/image.jpg"));
+		given(validateFileUseCase.validateAndConfirm(any())).willReturn(
+			new FileConfirmResponse(fileId, "user/file/image.jpg"));
 		given(sellerRepository.findSeller(SELLER_ID))
 			.willReturn(Optional.of(new UserResponseDto(SELLER_ID, "테스트판매자", "SELLER")));
 		given(productRepository.save(any(Product.class))).willAnswer(invocation -> {
@@ -284,7 +285,8 @@ class ProductCUDTest {
 			new BigDecimal("127.7654321")
 		);
 		UUID fileId = UUID.randomUUID();
-		given(validateFileUseCase.validateAndConfirm(any())).willReturn(new FileConfirmResponse(fileId, "user/file/image.jpg"));
+		given(validateFileUseCase.validateAndConfirm(any())).willReturn(
+			new FileConfirmResponse(fileId, "user/file/image.jpg"));
 		given(sellerRepository.findSeller(SELLER_ID))
 			.willReturn(Optional.of(new UserResponseDto(SELLER_ID, "테스트판매자", "SELLER")));
 		given(productRepository.findById(PRODUCT_ID)).willReturn(Optional.of(product));

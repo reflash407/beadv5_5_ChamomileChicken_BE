@@ -59,7 +59,7 @@ class ProductUserServiceTest {
 
 	@Test
 	void 예약자_목록을_조회한다() {
-		given(pUserRepository.findByProductScheduleId(SCHEDULE_ID)).willReturn(List.of(productUser));
+		given(pUserRepository.findByProductScheduleIdAndStatus(SCHEDULE_ID, ReservationStatus.CONFIRMED)).willReturn(List.of(productUser));
 		given(sellerRepository.findSellerList(List.of(USER_ID)))
 			.willReturn(Optional.of(List.of(new UserResponseDto(USER_ID, "buyer", "USER"))));
 

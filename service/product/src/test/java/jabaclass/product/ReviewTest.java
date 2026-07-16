@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -172,10 +171,17 @@ class ReviewTest {
 
 	@Test
 	void 리뷰_생성_요청이_들어오면_컨트롤러가_유스케이스를_호출한다() {
-		ReviewResponseDto response = new ReviewResponseDto(REVIEW_ID, 5, "정말 좋았어요", null, null);
+		ReviewResponseDto response = new ReviewResponseDto(
+			REVIEW_ID,
+			5,
+			"정말 좋았어요",
+			null,
+			null
+		);
 		given(reviewUseCase.createReview(request, PRODUCT_ID, USER_ID)).willReturn(response);
 
-		ResponseEntity<ApiResponseDto<ReviewResponseDto>> result = reviewRestController.create(request, PRODUCT_ID, USER_ID);
+		ResponseEntity<ApiResponseDto<ReviewResponseDto>> result = reviewRestController.create(request, PRODUCT_ID,
+			USER_ID);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		assertThat(result.getBody()).isNotNull();
@@ -185,11 +191,18 @@ class ReviewTest {
 
 	@Test
 	void 리뷰_수정_요청이_들어오면_컨트롤러가_유스케이스를_호출한다() {
-		ReviewResponseDto response = new ReviewResponseDto(REVIEW_ID, 3, "보통이었어요", null, null);
+		ReviewResponseDto response = new ReviewResponseDto(
+			REVIEW_ID,
+			3,
+			"보통이었어요",
+			null,
+			null
+		);
 		ReviewRequestDto updateRequest = new ReviewRequestDto(3, "보통이었어요");
 		given(reviewUseCase.updateReview(updateRequest, REVIEW_ID, USER_ID)).willReturn(response);
 
-		ResponseEntity<ApiResponseDto<ReviewResponseDto>> result = reviewRestController.update(updateRequest, REVIEW_ID, USER_ID);
+		ResponseEntity<ApiResponseDto<ReviewResponseDto>> result = reviewRestController.update(updateRequest, REVIEW_ID,
+			USER_ID);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
 		assertThat(result.getBody()).isNotNull();
@@ -207,7 +220,13 @@ class ReviewTest {
 
 	@Test
 	void 내_리뷰_조회_요청이_들어오면_컨트롤러가_유스케이스를_호출한다() {
-		List<ReviewResponseDto> response = List.of(new ReviewResponseDto(REVIEW_ID, 5, "정말 좋았어요", null, null));
+		List<ReviewResponseDto> response = List.of(new ReviewResponseDto(
+			REVIEW_ID,
+			5,
+			"정말 좋았어요",
+			null,
+			null
+		));
 		given(reviewUseCase.userReview(USER_ID)).willReturn(response);
 
 		ResponseEntity<ApiResponseDto<List<ReviewResponseDto>>> result = reviewRestController.userReview(USER_ID);
@@ -220,7 +239,13 @@ class ReviewTest {
 
 	@Test
 	void 상품_리뷰_조회_요청이_들어오면_컨트롤러가_유스케이스를_호출한다() {
-		List<ReviewResponseDto> response = List.of(new ReviewResponseDto(REVIEW_ID, 5, "정말 좋았어요", null, null));
+		List<ReviewResponseDto> response = List.of(new ReviewResponseDto(
+			REVIEW_ID,
+			5,
+			"정말 좋았어요",
+			null,
+			null
+		));
 		given(reviewUseCase.productReview(PRODUCT_ID)).willReturn(response);
 
 		ResponseEntity<ApiResponseDto<List<ReviewResponseDto>>> result = reviewRestController.productReview(PRODUCT_ID);
@@ -233,7 +258,13 @@ class ReviewTest {
 
 	@Test
 	void 리뷰_단건_조회_요청이_들어오면_컨트롤러가_유스케이스를_호출한다() {
-		ReviewResponseDto response = new ReviewResponseDto(REVIEW_ID, 5, "정말 좋았어요", null, null);
+		ReviewResponseDto response = new ReviewResponseDto(
+			REVIEW_ID,
+			5,
+			"정말 좋았어요",
+			null,
+			null
+		);
 		given(reviewUseCase.review(REVIEW_ID)).willReturn(response);
 
 		ResponseEntity<ApiResponseDto<ReviewResponseDto>> result = reviewRestController.review(REVIEW_ID);

@@ -60,7 +60,12 @@ public class SchdulesRestController implements SchedulesOpenApi {
 		@PathVariable UUID scheduleId,
 		@CurrentUser UUID userId
 	) {
-		SchedulesResponseDto response = scheduleUseCase.update(requestDto, productId, scheduleId, userId);
+		SchedulesResponseDto response = scheduleUseCase.update(
+			requestDto,
+			productId,
+			scheduleId,
+			userId
+		);
 
 		return ResponseEntity.ok()
 			.body(ApiResponseDto.success(HttpStatus.OK, "성공적으로 수정 되었습니다.", response));
@@ -109,7 +114,7 @@ public class SchdulesRestController implements SchedulesOpenApi {
 	@PostMapping("/schedules/{scheduleId}")
 	public ResponseEntity<ApiResponseDto<SchedulesResponseDto>> selectSchedules(@PathVariable UUID scheduleId) {
 		SchedulesResponseDto response = scheduleUseCase.selectSchedules(scheduleId);
-		
+
 		return ResponseEntity.ok()
 			.body(ApiResponseDto.success(HttpStatus.OK, "성공적으로 검색 되었습니다.", response));
 	}

@@ -77,7 +77,8 @@ public interface ProductOpenApi {
 		)
 	)
 	@CommonErrorResponses
-	ResponseEntity<ApiResponseDto<SearchProductResponseDto>> searchMyProducts(SearchProductRequestDto request, UUID userId);
+	ResponseEntity<ApiResponseDto<SearchProductResponseDto>> searchMyProducts(SearchProductRequestDto request,
+		UUID userId);
 
 	@Operation(summary = "특정 상품 검색", description = "특정 상품을 검색 합니다.")
 	@ApiResponse(

@@ -15,6 +15,10 @@ import jabaclass.product.domain.model.status.ReservedStatus;
 
 public interface ScheduleRepository {
 
+	Optional<Schedule> findByIdWithLock(UUID scheduleId);
+
+	int restoreReservationCapacity(UUID scheduleId, int quantity);
+
 	Schedule save(Schedule schedule);
 
 	List<Schedule> findConflictSchedules(

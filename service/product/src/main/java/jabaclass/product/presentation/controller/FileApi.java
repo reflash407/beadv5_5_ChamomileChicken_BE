@@ -8,13 +8,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-
-import jakarta.validation.Valid;
-
 import jabaclass.product.common.auth.CurrentUser;
 import jabaclass.product.common.exception.ApiResponseDto;
 import jabaclass.product.presentation.dto.request.UploadRequestDto;
 import jabaclass.product.presentation.dto.response.UploadResponseDto;
+import jakarta.validation.Valid;
 
 @Tag(name = "File", description = "파일 업로드 API")
 public interface FileApi {

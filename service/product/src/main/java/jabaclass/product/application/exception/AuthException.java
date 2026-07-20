@@ -1,21 +1,10 @@
 package jabaclass.product.application.exception;
 
-import org.springframework.http.HttpStatus;
+import jabaclass.product.common.exception.BusinessException;
 
-public class AuthException extends RuntimeException {
-
-	private final AuthErrorCode errorCode;
+public class AuthException extends BusinessException {
 
 	public AuthException(AuthErrorCode errorCode) {
-		super(errorCode.getMessage());
-		this.errorCode = errorCode;
-	}
-
-	public AuthErrorCode getErrorCode() {
-		return errorCode;
-	}
-
-	public HttpStatus getStatus() {
-		return errorCode.getStatus();
+		super(errorCode);
 	}
 }

@@ -17,6 +17,11 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ProductRepositoryAdapter implements ProductRepository {
 
+	@Override
+	public Optional<Product> findByIdWithLock(UUID productId) {
+		return productJpaRepository.findByIdWithLock(productId);
+	}
+
 	private final ProductJpaRepository productJpaRepository;
 
 	@Override
@@ -68,10 +73,18 @@ public class ProductRepositoryAdapter implements ProductRepository {
 	}
 
 	@Override
-	public Page<Product> findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(UUID sellerId,
-		ProductStatus status, String keyword, Pageable pageable) {
-		return productJpaRepository.findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(sellerId, status,
-			keyword, pageable);
+	public Page<Product> findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(
+		UUID sellerId,
+		ProductStatus status,
+		String keyword,
+		Pageable pageable
+	) {
+		return productJpaRepository.findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(
+			sellerId,
+			status,
+			keyword,
+			pageable
+		);
 	}
 
 }

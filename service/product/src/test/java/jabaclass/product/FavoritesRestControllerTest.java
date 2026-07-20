@@ -53,7 +53,8 @@ class FavoritesRestControllerTest {
 		FavoritesResponseDto response = FavoritesResponseDto.from(favorite);
 		given(favoriteUseCase.createFavorite(2, SCHEDULE_ID, USER_ID)).willReturn(response);
 
-		ResponseEntity<ApiResponseDto<FavoritesResponseDto>> result = favoritesRestController.create(2, SCHEDULE_ID, USER_ID);
+		ResponseEntity<ApiResponseDto<FavoritesResponseDto>> result = favoritesRestController.create(2, SCHEDULE_ID,
+			USER_ID);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		assertThat(result.getBody()).isNotNull();
@@ -63,7 +64,8 @@ class FavoritesRestControllerTest {
 
 	@Test
 	void 즐겨찾기_삭제_요청이_들어오면_유스케이스를_호출한다() {
-		ResponseEntity<ApiResponseDto<FavoritesResponseDto>> result = favoritesRestController.delete(FAVORITE_ID, USER_ID);
+		ResponseEntity<ApiResponseDto<FavoritesResponseDto>> result = favoritesRestController.delete(FAVORITE_ID,
+			USER_ID);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
 		then(favoriteUseCase).should().deleteFavorite(FAVORITE_ID, USER_ID);

@@ -1,6 +1,5 @@
 package jabaclass.payment.common.auth;
 
-
 import java.util.UUID;
 
 import org.springframework.core.MethodParameter;
@@ -40,7 +39,11 @@ public class CurrentUserArgumentResolver implements HandlerMethodArgumentResolve
 		if (userId == null || userId.isBlank()) {
 			throw new BusinessException(CommonErrorCode.INVALID_PARAMETER);
 		}
-		return UUID.fromString(userId);
+		try {
+			return UUID.fromString(userId);
+		} catch (IllegalArgumentException exception) {
+			throw new BusinessException(CommonErrorCode.INVALID_PARAMETER, exception);
+		}
 	}
 }
 

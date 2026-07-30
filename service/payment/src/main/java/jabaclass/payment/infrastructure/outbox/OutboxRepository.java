@@ -9,12 +9,12 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
 	@Query(value = """
-		SELECT * FROM payment_outbox_events
-		WHERE status = 'PENDING'
-		   OR (status = 'SENDING' AND last_attempt_at < :threshold)
-		ORDER BY created_at ASC
-		LIMIT :limit
-		FOR UPDATE SKIP LOCKED
-	""", nativeQuery = true)
+			SELECT * FROM payment_outbox_events
+			WHERE status = 'PENDING'
+			   OR (status = 'SENDING' AND last_attempt_at < :threshold)
+			ORDER BY created_at ASC
+			LIMIT :limit
+			FOR UPDATE SKIP LOCKED
+		""", nativeQuery = true)
 	List<OutboxEvent> findProcessableEvents(LocalDateTime threshold, int limit);
 }

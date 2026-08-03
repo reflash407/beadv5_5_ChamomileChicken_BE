@@ -1,8 +1,7 @@
 package jabaclass.payment.application.service;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.List;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -10,264 +9,173 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import jabaclass.payment.application.port.external.OrderPort;
+import jabaclass.payment.application.port.external.PaymentEventPort;
 import jabaclass.payment.application.port.external.PaymentGatewayPort;
-import jabaclass.payment.application.usecase.PaymentSettlementQueryUseCase;
+import jabaclass.payment.application.service.handler.PaymentConfirmHandler;
 import jabaclass.payment.application.usecase.PaymentUseCase;
 import jabaclass.payment.common.error.PaymentErrorCode;
 import jabaclass.payment.common.error.PaymentException;
 import jabaclass.payment.domain.model.Payment;
+import jabaclass.payment.domain.model.PaymentMethod;
+import jabaclass.payment.domain.model.PaymentStatus;
 import jabaclass.payment.domain.repository.PaymentRepository;
-import jabaclass.payment.domain.repository.RefundRepository;
-import jabaclass.payment.application.service.handler.PaymentConfirmHandler;
-import jabaclass.payment.application.service.handler.PaymentRefundHandler;
-import jabaclass.payment.infrastructure.kafka.PaymentCompletedEvent;
-import jabaclass.payment.infrastructure.outbox.EventType;
-import jabaclass.payment.infrastructure.outbox.OutboxEvent;
-import jabaclass.payment.infrastructure.outbox.OutboxRepository;
 import jabaclass.payment.presentation.dto.request.ConfirmPaymentRequestDto;
 import jabaclass.payment.presentation.dto.request.InternalRefundRequestDto;
 import jabaclass.payment.presentation.dto.request.PreparePaymentRequestDto;
-import jabaclass.payment.presentation.dto.response.InternalRefundDetailResponseDto;
 import jabaclass.payment.presentation.dto.response.InternalRefundResponseDto;
 import jabaclass.payment.presentation.dto.response.PaymentResponseDto;
-import jabaclass.payment.presentation.dto.response.PaymentSettlementSliceResponseDto;
-import jabaclass.payment.presentation.dto.response.PaymentSettlementTargetItemResponseDto;
-import jabaclass.payment.presentation.dto.response.RefundSettlementSliceResponseDto;
-import jabaclass.payment.presentation.dto.response.RefundSettlementTargetItemResponseDto;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
-public class PaymentService implements PaymentUseCase, PaymentSettlementQueryUseCase {
+public class PaymentService implements PaymentUseCase {
 
 	private final PaymentRepository paymentRepository;
-	private final RefundRepository refundRepository;
 	private final PaymentGatewayPort paymentGatewayPort;
 	private final OrderPort orderPort;
-	private final OutboxRepository outboxRepository;
+	private final PaymentEventPort paymentEventPort;
 	private final PaymentConfirmHandler paymentConfirmHandler;
-	private final PaymentRefundHandler paymentRefundHandler;
-	private final ObjectMapper objectMapper;
+	private final PaymentCancellationService paymentCancellationService;
+	private final PaymentReconciliationService paymentReconciliationService;
 
 	@Override
 	@Transactional
-	public PaymentResponseDto create(UUID userId, PreparePaymentRequestDto request) {
-		Optional<Payment> existingPayment = paymentRepository.findReusableByOrderId(request.orderId());
-		if (existingPayment.isPresent()) {
-			Payment reusablePayment = existingPayment.get();
-			if (!reusablePayment.getUserId().equals(userId)) {
-				throw new PaymentException(PaymentErrorCode.UNAUTHORIZED_PAYMENT_ACCESS);
+	public PaymentResponseDto create(PreparePaymentRequestDto request) {
+		if (request == null || request.orderId() == null || request.pgAmount() == null
+			|| request.pgAmount().signum() < 0) {
+			throw new PaymentException(PaymentErrorCode.INVALID_AMOUNT);
+		}
+
+		requirePgInteger(request.pgAmount());
+		if (request.paymentDeadline() != null && !Instant.now().isBefore(request.paymentDeadline())) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
+		}
+
+		PaymentMethod method = request.paymentMethod();
+
+		return paymentRepository.findByOrderId(request.orderId()).map(payment -> {
+			if (payment.getStatus() == PaymentStatus.EXPIRED || payment.getStatus() == PaymentStatus.FAILED
+				|| payment.getStatus() == PaymentStatus.CANCELLED) {
+				throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
 			}
-			return PaymentResponseDto.from(reusablePayment);
-		}
 
-		Payment payment = Payment.create(
-			userId,
-			request.productId(),
-			request.orderId(),
-			request.paymentMethod(),
-			request.paymentAmount(),
-			request.depositAmount()
-		);
+			if (payment.getPgAmount().compareTo(request.pgAmount()) != 0 || payment.getPaymentMethod() != method) {
+				throw new PaymentException(PaymentErrorCode.INVALID_PAYMENT_AMOUNT);
+			}
 
-		// 예치금 100% 결제 → PG 호출 없이 즉시 완료, Outbox에 PAYMENT_COMPLETED 저장
-		// Payment 저장 + Outbox 저장이 같은 트랜잭션 → 원자성 보장
-		if (payment.getPaymentAmount().compareTo(BigDecimal.ZERO) == 0) {
-			payment.markDone("DEPOSIT_ONLY");
-		}
-
-		Payment savedPayment = paymentRepository.save(payment);
-
-		if (savedPayment.getPaymentAmount().compareTo(BigDecimal.ZERO) == 0) {
-			outboxRepository.save(OutboxEvent.create(
-				"PAYMENT",
-				savedPayment.getId().toString(),
-				EventType.PAYMENT_COMPLETED,
-				toJson(new PaymentCompletedEvent(
-					UUID.randomUUID(),
-					savedPayment.getId(),
-					savedPayment.getOrderId(),
-					savedPayment.getProductId(),
-					savedPayment.getTotalAmount(),
-					savedPayment.getPaidAt()
-				))
-			));
-		}
-
-		return PaymentResponseDto.from(savedPayment);
+			return PaymentResponseDto.from(payment);
+		}).orElseGet(() -> createNew(request, method));
 	}
 
-	// [오케스트레이터] @Transactional 없음 — PG 응답 대기 중 DB 커넥션을 점유하지 않기 위해 트랜잭션 분리
-	// PG 호출 결과가 확정된 뒤에만 핸들러(@Transactional)에서 짧은 로컬 트랜잭션으로 DB 상태 변경
-	public PaymentResponseDto confirm(UUID userId, ConfirmPaymentRequestDto request) {
+	private PaymentResponseDto createNew(PreparePaymentRequestDto request, PaymentMethod method) {
+		Payment payment = paymentRepository.save(
+			Payment.create(
+				request.orderId(),
+				method,
+				request.pgAmount(),
+				request.paymentDeadline()
+			));
+		if (payment.getPgAmount().signum() == 0) {
+			paymentEventPort.completed(payment);
+		}
+		return PaymentResponseDto.from(payment);
+	}
 
+	@Override
+	public PaymentResponseDto confirm(UUID userId, ConfirmPaymentRequestDto request) {
 		Payment payment = paymentRepository.findByOrderId(request.orderId())
 			.orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-
-		if (!payment.getUserId().equals(userId)) {
-			throw new PaymentException(PaymentErrorCode.UNAUTHORIZED_PAYMENT_ACCESS);
+		if (payment.getPgAmount().compareTo(BigDecimal.valueOf(request.amount())) != 0) {
+			throw new PaymentException(PaymentErrorCode.INVALID_PAYMENT_AMOUNT);
 		}
 
-		// 이미 결제 완료된 경우 멱등 처리 — 중복 confirm 요청 방어
+		if (!orderPort.validateOrder(
+			payment.getOrderId(),
+			payment.getId(),
+			userId,
+			payment.getPgAmount()
+		)) {
+			throw new PaymentException(PaymentErrorCode.ORDER_VALIDATION_FAILED);
+		}
+
 		if (payment.isDone()) {
 			return PaymentResponseDto.from(payment);
 		}
 
-		boolean valid = orderPort.validateOrder(payment.getOrderId(), payment.getTotalAmount().intValue());
-		if (!valid) {
-			throw new PaymentException(PaymentErrorCode.INVALID_ORDER_AMOUNT);
+		if (payment.getStatus() != PaymentStatus.READY && payment.getStatus() != PaymentStatus.CONFIRMING
+			&& payment.getStatus() != PaymentStatus.UNKNOWN) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
 		}
 
-		if (payment.getPaymentAmount().compareTo(BigDecimal.valueOf(request.amount())) != 0) {
-			throw new PaymentException(PaymentErrorCode.INVALID_PAYMENT_AMOUNT);
-		}
+		paymentConfirmHandler.beginConfirm(payment.getId(), request.paymentKey());
 
 		try {
-			// PG 승인 요청 — 이 시점부터 외부 상태 변경 발생
 			paymentGatewayPort.confirm(request.paymentKey(), payment.getOrderId().toString(), request.amount());
-			// 성공: Payment PAID + Outbox PAYMENT_COMPLETED 저장 (같은 트랜잭션)
-			return paymentConfirmHandler.onSuccess(payment.getId(), request.paymentKey());
-		} catch (Exception e) {
-			// 실패: Payment FAILED + Outbox PAYMENT_FAILED 저장 (같은 트랜잭션)
-			// PG 성공 후 DB 저장 실패 케이스는 웹훅/정합성 배치로 별도 복구
-			paymentConfirmHandler.onFailure(payment.getId(), payment.getOrderId(), payment.getDepositAmount());
-			throw new PaymentException(PaymentErrorCode.PAYMENT_CONFIRM_FAILED, e);
+		} catch (Exception exception) {
+			paymentConfirmHandler.unknown(payment.getId());
+
+			return recoverApproval(payment.getId(), exception);
 		}
+
+		paymentConfirmHandler.unknown(payment.getId());
+
+		return recoverApproval(payment.getId(), null);
 	}
 
-	// [오케스트레이터] Order 서비스의 동기 HTTP 호출로 진입 — @Transactional 없음
-	// PG 환불 실패 시 예외를 Order로 전파 → Order가 PAID 상태 유지 (보상 불필요)
-	// PG 성공 후 DB 저장 실패는 알려진 한계 — 웹훅/정합성 배치로 별도 복구
-	@Override
-	public InternalRefundResponseDto refundByOrder(InternalRefundRequestDto request) {
-		Payment payment = paymentRepository.findByOrderId(request.orderId())
-			.orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-
-		if (!payment.isDone()) {
-			throw new PaymentException(PaymentErrorCode.PAYMENT_NOT_COMPLETED);
-		}
+	private PaymentResponseDto recoverApproval(UUID paymentId, Exception cause) {
+		PaymentResponseDto observed;
 
 		try {
-			// 예치금 100% 결제는 PG 환불 스킵 (카드 청구 없음)
-			BigDecimal paymentRefundAmount = payment.getPaymentAmount().multiply(request.refundRate());
-			if (paymentRefundAmount.signum() > 0) {
-				// orderId를 멱등키로 전달 — 타임아웃 후 재시도 시 Toss가 이전 결과 반환, 이중 환불 방지
-				paymentGatewayPort.refund(payment.getPaymentKey(), paymentRefundAmount.intValue(), request.orderId().toString());
-			}
-			// PG 성공 확정 후 → Payment CANCELLED + Refund 생성 (같은 트랜잭션)
-			return paymentRefundHandler.onSuccess(payment.getId(), request.refundRate());
-		} catch (PaymentException e) {
-			throw e;
-		} catch (Exception e) {
-			throw new PaymentException(PaymentErrorCode.PAYMENT_REFUND_FAILED, e);
+			observed = paymentReconciliationService.reconcile(paymentId);
+		} catch (Exception lookupFailure) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_CONFIRM_PENDING, lookupFailure);
 		}
+
+		if (observed.status() == PaymentStatus.PAID) {
+			return observed;
+		}
+
+		if (observed.status() == PaymentStatus.FAILED) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_CONFIRM_FAILED, cause);
+		}
+
+		throw new PaymentException(PaymentErrorCode.PAYMENT_CONFIRM_PENDING, cause);
 	}
 
 	@Override
-	@Transactional(readOnly = true)
-	public InternalRefundDetailResponseDto getRefundInfoByOrder(UUID orderId) {
-		Payment payment = paymentRepository.findByOrderId(orderId)
-			.orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-
-		return refundRepository.findLatestCompletedByPaymentId(payment.getId())
-			.map(refund -> InternalRefundDetailResponseDto.from(orderId, refund))
-			.orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+	public InternalRefundResponseDto cancel(InternalRefundRequestDto request) {
+		return paymentCancellationService.cancel(request);
 	}
 
-	// Outbox payload 직렬화
-	// - 이벤트 객체 → JSON 문자열로 변환
-	// - Kafka 전송 시 payload로 사용됨
-	private String toJson(Object obj) {
+	public PaymentResponseDto reconcile(UUID paymentId) {
+		return paymentReconciliationService.reconcile(paymentId);
+	}
+
+	public PaymentResponseDto getByOrderId(UUID orderId) {
+		return PaymentResponseDto.from(paymentRepository.findByOrderId(orderId)
+			.orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND)));
+	}
+
+	@Transactional
+	public PaymentResponseDto closeOrder(PreparePaymentRequestDto request) {
+		if (request.paymentDeadline() == null || Instant.now().isBefore(request.paymentDeadline())) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
+		}
+
+		Optional<Payment> existing = paymentRepository.findByOrderId(request.orderId());
+		if (existing.isEmpty()) {
+			return PaymentResponseDto.from(paymentRepository.save(
+				Payment.expired(request.orderId(), request.pgAmount(), request.paymentDeadline())));
+		}
+
+		return paymentConfirmHandler.expire(existing.get().getId());
+	}
+
+	private void requirePgInteger(BigDecimal amount) {
 		try {
-			return objectMapper.writeValueAsString(obj);
-		} catch (Exception e) {
-			throw new RuntimeException("Outbox 직렬화 실패", e);
+			amount.intValueExact();
+		} catch (ArithmeticException exception) {
+			throw new PaymentException(PaymentErrorCode.INVALID_PAYMENT_AMOUNT, exception);
 		}
-	}
-
-	@Override
-	@Transactional(readOnly = true)
-	public PaymentSettlementSliceResponseDto getPaymentSettlementTargets(
-		LocalDateTime from,
-		LocalDateTime to,
-		LocalDateTime cursorUpdatedAt,
-		UUID cursorId,
-		int size
-	) {
-		List<PaymentRepository.SettlementPaymentSource> sources = paymentRepository.findSettlementPaymentSources(
-			from,
-			to,
-			cursorUpdatedAt,
-			cursorId,
-			size + 1
-		);
-
-		boolean hasNext = sources.size() > size;
-		List<PaymentRepository.SettlementPaymentSource> page = hasNext ? sources.subList(0, size) : sources;
-
-		LocalDateTime nextCursorUpdatedAt = hasNext ? page.get(page.size() - 1).occurredAt() : null;
-		UUID nextCursorId = hasNext ? page.get(page.size() - 1).paymentId() : null;
-
-		return new PaymentSettlementSliceResponseDto(
-			page.stream()
-				.map(item -> new PaymentSettlementTargetItemResponseDto(
-					item.paymentId(),
-					item.orderId(),
-					item.productId(),
-					item.paymentStatus(),
-					item.totalPaymentAmount(),
-					item.occurredAt(),
-					item.occurredAt()
-				))
-				.toList(),
-			hasNext,
-			nextCursorUpdatedAt,
-			nextCursorId
-		);
-	}
-
-	@Override
-	@Transactional(readOnly = true)
-	public RefundSettlementSliceResponseDto getRefundSettlementTargets(
-		LocalDateTime from,
-		LocalDateTime to,
-		LocalDateTime cursorUpdatedAt,
-		UUID cursorId,
-		int size
-	) {
-		List<RefundRepository.SettlementRefundSource> sources = refundRepository.findSettlementRefundSources(
-			from,
-			to,
-			cursorUpdatedAt,
-			cursorId,
-			size + 1
-		);
-
-		boolean hasNext = sources.size() > size;
-		List<RefundRepository.SettlementRefundSource> page = hasNext ? sources.subList(0, size) : sources;
-
-		LocalDateTime nextCursorUpdatedAt = hasNext ? page.get(page.size() - 1).occurredAt() : null;
-		UUID nextCursorId = hasNext ? page.get(page.size() - 1).refundId() : null;
-
-		return new RefundSettlementSliceResponseDto(
-			page.stream()
-				.map(item -> new RefundSettlementTargetItemResponseDto(
-					item.refundId(),
-					item.paymentId(),
-					item.orderId(),
-					item.productId(),
-					item.refundStatus(),
-					item.totalRefundAmount(),
-					item.occurredAt(),
-					item.occurredAt()
-				))
-				.toList(),
-			hasNext,
-			nextCursorUpdatedAt,
-			nextCursorId
-		);
 	}
 }

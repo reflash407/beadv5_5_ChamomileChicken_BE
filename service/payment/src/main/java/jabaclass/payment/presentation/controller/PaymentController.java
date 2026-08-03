@@ -2,7 +2,6 @@ package jabaclass.payment.presentation.controller;
 
 import java.util.UUID;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,8 +12,6 @@ import jabaclass.payment.application.usecase.PaymentUseCase;
 import jabaclass.payment.common.auth.CurrentUser;
 import jabaclass.payment.common.dto.ApiResponseDto;
 import jabaclass.payment.presentation.dto.request.ConfirmPaymentRequestDto;
-import jabaclass.payment.presentation.dto.request.PreparePaymentRequestDto;
-import jabaclass.payment.presentation.dto.request.RefundPaymentRequestDto;
 import jabaclass.payment.presentation.dto.response.PaymentResponseDto;
 import lombok.RequiredArgsConstructor;
 
@@ -26,36 +23,12 @@ public class PaymentController implements PaymentApi {
 	private final PaymentUseCase paymentUseCase;
 
 	@Override
-	@PostMapping("/prepare")
-	public ResponseEntity<ApiResponseDto<PaymentResponseDto>> preparePayment(
-		@RequestBody PreparePaymentRequestDto request,
-		@CurrentUser UUID userId) {
-		//UUID userId = SecurityUtil.getCurrentUserId();
-
-		PaymentResponseDto response = paymentUseCase.create(userId,request);
-
-		return ResponseEntity.status(HttpStatus.CREATED)
-			.body(ApiResponseDto.success(
-				HttpStatus.CREATED,
-				"결제 생성 성공",
-				response
-			));
-	}
-
-	@Override
 	@PostMapping("/confirm")
 	public ResponseEntity<ApiResponseDto<PaymentResponseDto>> confirmPayment(
-		@RequestBody ConfirmPaymentRequestDto request,
-		@CurrentUser UUID userId) {
-		PaymentResponseDto response = paymentUseCase.confirm(userId,request);
-
+		@RequestBody ConfirmPaymentRequestDto request, @CurrentUser UUID userId) {
+		PaymentResponseDto response = paymentUseCase.confirm(userId, request);
 		return ResponseEntity.ok(
 			ApiResponseDto.success(
-				HttpStatus.OK,
-				"결제 성공",
-				response
-			)
-		);
+				org.springframework.http.HttpStatus.OK, "PG 결제 승인 성공", response));
 	}
-
 }

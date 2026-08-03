@@ -1,90 +1,72 @@
 package jabaclass.payment.application.service.handler;
 
-import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
+import jabaclass.payment.application.port.external.PaymentEventPort;
 import jabaclass.payment.common.error.PaymentErrorCode;
 import jabaclass.payment.common.error.PaymentException;
 import jabaclass.payment.domain.model.Payment;
 import jabaclass.payment.domain.model.PaymentStatus;
 import jabaclass.payment.domain.repository.PaymentRepository;
-import jabaclass.payment.infrastructure.kafka.PaymentCompletedEvent;
-import jabaclass.payment.infrastructure.kafka.PaymentFailedEvent;
-import jabaclass.payment.infrastructure.outbox.EventType;
-import jabaclass.payment.infrastructure.outbox.OutboxEvent;
-import jabaclass.payment.infrastructure.outbox.OutboxRepository;
 import jabaclass.payment.presentation.dto.response.PaymentResponseDto;
 import lombok.RequiredArgsConstructor;
 
+/** 승인 결과와 후속 이벤트를 같은 트랜잭션으로 확정한다. */
 @Component
 @RequiredArgsConstructor
 public class PaymentConfirmHandler {
 
 	private final PaymentRepository paymentRepository;
-	private final OutboxRepository outboxRepository;
-	private final ObjectMapper objectMapper;
+	private final PaymentEventPort paymentEventPort;
 
-	// [핸들러] PG 성공 확정 후 호출 — Payment PAID 상태 변경 + Outbox 저장을 원자적으로 커밋
-	// Outbox에 저장된 PAYMENT_COMPLETED는 OutboxPublisher가 폴링해 Kafka로 발행 → Order가 소비
 	@Transactional
-	public PaymentResponseDto onSuccess(UUID paymentId, String paymentKey) {
+	public void beginConfirm(UUID paymentId, String paymentKey) {
+		findPaymentOrThrow(paymentId).beginConfirm(paymentKey);
+	}
+
+	@Transactional
+	public void onFailure(UUID paymentId) {
 		Payment payment = findPaymentOrThrow(paymentId);
-		// 이미 PAID면 Outbox 중복 저장 방지
-		if (payment.isDone()) {
-			return PaymentResponseDto.from(payment);
+		if (payment.getStatus() == PaymentStatus.FAILED) {
+			return;
 		}
-		payment.markDone(paymentKey);
-		outboxRepository.save(OutboxEvent.create(
-			"PAYMENT",
-			paymentId.toString(),
-			EventType.PAYMENT_COMPLETED,
-			toJson(new PaymentCompletedEvent(
-				UUID.randomUUID(),
-				paymentId,
-				payment.getOrderId(),
-				payment.getProductId(),
-				payment.getTotalAmount(),
-				payment.getPaidAt()
-			))
-		));
+
+		payment.markFailed();
+		paymentEventPort.failed(payment);
+	}
+
+	@Transactional
+	public void unknown(UUID paymentId) {
+		findPaymentOrThrow(paymentId).markUnknown();
+	}
+
+	@Transactional
+	public PaymentResponseDto confirmed(UUID paymentId, String paymentKey, LocalDateTime approvedAt) {
+		Payment payment = findPaymentOrThrow(paymentId);
+		if (!payment.isDone()) {
+			payment.markDone(paymentKey);
+			payment.recordApprovedAt(approvedAt);
+			paymentEventPort.completed(payment);
+		}
 		return PaymentResponseDto.from(payment);
 	}
 
-	// [핸들러] PG 실패 또는 예외 발생 후 호출 — Payment FAILED + Outbox PAYMENT_FAILED 저장
-	// Order가 PAYMENT_FAILED 수신 → 재고 복구 + 예치금 복구 보상 이벤트 발행 (Saga 보상 트랜잭션)
 	@Transactional
-	public void onFailure(UUID paymentId, UUID orderId, BigDecimal depositAmount) {
+	public PaymentResponseDto expire(UUID paymentId) {
 		Payment payment = findPaymentOrThrow(paymentId);
-		// 이미 종료 상태면 중복 Outbox 저장 방지
-		if (payment.getStatus() == PaymentStatus.FAILED
-			|| payment.getStatus() == PaymentStatus.EXPIRED
-			|| payment.getStatus() == PaymentStatus.CANCELLED) {
-			return;
+		if (payment.getStatus() == PaymentStatus.READY) {
+			payment.expire();
+			paymentEventPort.expired(payment);
 		}
-		payment.markFailed();
-		outboxRepository.save(OutboxEvent.create(
-			"PAYMENT",
-			paymentId.toString(),
-			EventType.PAYMENT_FAILED,
-			toJson(new PaymentFailedEvent(UUID.randomUUID(), paymentId, orderId, depositAmount))
-		));
+		return PaymentResponseDto.from(payment);
 	}
 
 	private Payment findPaymentOrThrow(UUID paymentId) {
-		return paymentRepository.findById(paymentId)
+		return paymentRepository.findByIdForUpdate(paymentId)
 			.orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-	}
-
-	private String toJson(Object obj) {
-		try {
-			return objectMapper.writeValueAsString(obj);
-		} catch (Exception e) {
-			throw new RuntimeException("Outbox 직렬화 실패", e);
-		}
 	}
 }

@@ -1,5 +1,8 @@
 package jabaclass.payment.domain.model;
 
+import java.math.BigDecimal;
+import java.util.UUID;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -7,9 +10,6 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Getter;
-
-import java.math.BigDecimal;
-import java.util.UUID;
 
 @Entity
 @Table(name = "deposit_payments")
@@ -39,7 +39,12 @@ public class DepositPayment {
 	protected DepositPayment() {
 	}
 
-	private DepositPayment(UUID id, UUID userId, BigDecimal amount, String paymentMethod) {
+	private DepositPayment(
+		UUID id,
+		UUID userId,
+		BigDecimal amount,
+		String paymentMethod
+	) {
 		this.id = id;
 		this.userId = userId;
 		this.amount = amount;
@@ -48,7 +53,12 @@ public class DepositPayment {
 	}
 
 	public static DepositPayment create(UUID userId, BigDecimal amount, String paymentMethod) {
-		return new DepositPayment(UUID.randomUUID(), userId, amount, paymentMethod);
+		return new DepositPayment(
+			UUID.randomUUID(),
+			userId,
+			amount,
+			paymentMethod
+		);
 	}
 
 	public void markDone(String paymentKey) {

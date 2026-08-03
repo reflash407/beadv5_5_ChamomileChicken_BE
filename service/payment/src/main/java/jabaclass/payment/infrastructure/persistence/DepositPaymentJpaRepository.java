@@ -1,9 +1,10 @@
 package jabaclass.payment.infrastructure.persistence;
 
-import jabaclass.payment.domain.model.DepositPayment;
+import java.util.UUID;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.util.UUID;
+import jabaclass.payment.domain.model.DepositPayment;
 
 public interface DepositPaymentJpaRepository extends JpaRepository<DepositPayment, UUID> {
 }

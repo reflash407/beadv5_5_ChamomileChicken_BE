@@ -1,12 +1,13 @@
 package jabaclass.payment.infrastructure.persistence;
 
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.stereotype.Repository;
+
 import jabaclass.payment.domain.model.DepositPayment;
 import jabaclass.payment.domain.repository.DepositPaymentRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Repository;
-
-import java.util.Optional;
-import java.util.UUID;
 
 @Repository
 @RequiredArgsConstructor

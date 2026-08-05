@@ -36,6 +36,7 @@ public class SettlementCalculationChunk {
 
 	public Result calculate(String settlementMonth, List<? extends SettlementCalculationInput> items) {
 		Result result = calculate(items);
+		linkToPreparedSettlements(settlementMonth, result.calculations());
 		return result;
 	}
 

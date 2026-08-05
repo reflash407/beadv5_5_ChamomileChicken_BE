@@ -71,7 +71,9 @@ public class SettlementCalculateJobConfig {
 		return new JobBuilder(name, repository)
 			.listener(listener)
 			.listener(windowListener())
-			.start(payment)
+			.start(preparation)
+			.next(legacy)
+			.next(payment)
 			.next(refund)
 			.build();
 	}

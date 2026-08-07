@@ -77,6 +77,8 @@ public class SettlementBatchJobLauncher {
 		RequestedJob requested = switch (jobName) {
 			case "calculate" -> new RequestedJob(
 				calculationJobName, SettlementBatchErrorCode.SETTLEMENT_CALCULATE_FAILED, true);
+			case "aggregate" -> new RequestedJob(
+				AGGREGATION_JOB, SettlementBatchErrorCode.SETTLEMENT_AGGREGATE_FAILED);
 			default -> throw new BusinessException(SettlementBatchErrorCode.SETTLEMENT_BATCH_PARAMETER_INVALID);
 		};
 		if (requested.isCalculation()) {

@@ -1,0 +1,266 @@
+name: jabaclass-benchmark
+
+x-postgres: &postgres
+  image: postgres:16
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 3s
+    timeout: 2s
+    retries: 30
+
+x-postgres-env: &postgres-env
+  POSTGRES_USER: benchmark
+  POSTGRES_PASSWORD: ${BENCH_DB_PASSWORD:-benchmark-local-only}
+
+x-benchmark-spring: &benchmark-spring
+  SPRING_PROFILES_ACTIVE: dev
+  SPRING_KAFKA_ADMIN_AUTO_CREATE: "false"
+  SPRING_KAFKA_LISTENER_AUTO_STARTUP: "false"
+  POSTGRES_USER: benchmark
+  POSTGRES_PASSWORD: ${BENCH_DB_PASSWORD:-benchmark-local-only}
+  DB_DDL_AUTO: update
+  TZ: Asia/Seoul
+
+x-settlement-env: &settlement-env
+  <<: *postgres-env
+  SPRING_PROFILES_ACTIVE: dev
+  TZ: Asia/Seoul
+  DB_URL: jdbc:postgresql://settlement-db:5432/settlement_benchmark
+  JAVA_TOOL_OPTIONS: "-Xms512m -Xmx2g -XX:+UseG1GC"
+
+x-settlement-runtime: &settlement-runtime
+  cpus: 2.0
+  mem_limit: 3g
+  memswap_limit: 3g
+  depends_on:
+    settlement-db:
+      condition: service_healthy
+  logging:
+    options:
+      max-size: "25m"
+      max-file: "5"
+
+services:
+  settlement:
+    <<: *settlement-runtime
+    image: ${COMPOSE_PROJECT_NAME:-jabaclass-benchmark}-settlement:latest
+    build: ./service/settlement/api
+    ports:
+      - "127.0.0.1:${BENCH_SETTLEMENT_PORT:-19002}:9002"
+    environment:
+      <<: *settlement-env
+      SPRING_PROFILES_ACTIVE: ${BENCH_SETTLEMENT_API_PROFILES:-dev}
+      SPRING_KAFKA_ADMIN_AUTO_CREATE: "false"
+      SPRING_KAFKA_LISTENER_AUTO_STARTUP: "false"
+      DB_DDL_AUTO: update
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9002/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  settlement-batch:
+    <<: *settlement-runtime
+    image: ${COMPOSE_PROJECT_NAME:-jabaclass-benchmark}-settlement-batch:latest
+    build: ./service/settlement/batch
+    profiles: [batch]
+    environment:
+      <<: *settlement-env
+      JAVA_TOOL_OPTIONS: "${BENCH_SETTLEMENT_BATCH_JAVA_OPTIONS:--Xms512m -Xmx2g -XX:+UseG1GC}"
+      SPRING_PROFILES_ACTIVE: ${BENCH_SETTLEMENT_BATCH_PROFILES:-dev}
+      DB_DDL_AUTO: validate
+      SPRING_BATCH_JDBC_INITIALIZE_SCHEMA: ${BENCH_SETTLEMENT_BATCH_SCHEMA_MODE:-always}
+      SETTLEMENT_BATCH_TIMING_ENABLED: "true"
+      SETTLEMENT_BATCH_CALCULATE_CHUNK_SIZE: ${BENCH_CALCULATE_CHUNK_SIZE:-1000}
+      SETTLEMENT_BATCH_AGGREGATE_CHUNK_SIZE: ${BENCH_AGGREGATE_CHUNK_SIZE:-30}
+      SETTLEMENT_BATCH_AGGREGATE_REDIS_IMPLEMENTATION: ${BENCH_AGGREGATE_REDIS_IMPLEMENTATION:-pipeline}
+      SPRING_DATA_REDIS_HOST: ${BENCH_SETTLEMENT_REDIS_HOST:-settlement-redis}
+      SPRING_DATA_REDIS_TIMEOUT: 5s
+      TOSS_PAYOUT_URL: http://toss-payout-mock:9006
+      TOSS_PAYOUT_API_KEY: mock_payout_key
+      TOSS_PAYOUT_SECURITY_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+  settlement-redis:
+    image: redis:7-alpine
+    profiles: [redis-aggregation]
+    cpus: 1.0
+    mem_limit: ${BENCH_SETTLEMENT_REDIS_MEMORY:-1g}
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  settlement-redis-proxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    profiles: [redis-latency]
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  settlement-db:
+    <<: *postgres
+    cpus: 2.0
+    mem_limit: 4g
+    memswap_limit: 4g
+    shm_size: 1g
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - max_wal_size=${BENCH_SETTLEMENT_MAX_WAL_SIZE:-1GB}
+      - -c
+      - max_connections=50
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.max=20000
+      - -c
+      - track_io_timing=on
+      - -c
+      - track_wal_io_timing=on
+    environment:
+      <<: *postgres-env
+      POSTGRES_DB: settlement_benchmark
+    ports:
+      - "127.0.0.1:${BENCH_SETTLEMENT_DB_PORT:-15432}:5432"
+    volumes:
+      - settlement-benchmark-data:/var/lib/postgresql/data
+
+  user:
+    profiles: [transfer]
+    build: ./service/user
+    cpus: 1.0
+    mem_limit: 1g
+    memswap_limit: 1g
+    depends_on:
+      user-db:
+        condition: service_healthy
+    environment:
+      <<: *benchmark-spring
+      DB_URL: jdbc:postgresql://user-db:5432/user_benchmark
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx512m"
+      JWT_SECRET: benchmark-fixture-token-key-for-local-network-only-2026
+      USER_INTERNAL_SECRET: benchmark-fixture-internal-key
+      GOOGLE_CLIENT_ID: benchmark-google
+      GOOGLE_CLIENT_SECRET: benchmark-google
+      KAKAO_CLIENT_ID: benchmark-kakao
+      KAKAO_CLIENT_SECRET: benchmark-kakao
+      NAVER_CLIENT_ID: benchmark-naver
+      NAVER_CLIENT_SECRET: benchmark-naver
+      MAIL_HOST: localhost
+      MAIL_USERNAME: fixture@example.invalid
+      MAIL_PASSWORD: benchmark
+      MAIL_FROM: fixture@example.invalid
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9003/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  user-db:
+    <<: *postgres
+    profiles: [transfer]
+    cpus: 1.0
+    mem_limit: 1g
+    memswap_limit: 1g
+    environment:
+      <<: *postgres-env
+      POSTGRES_DB: user_benchmark
+    ports:
+      - "127.0.0.1:${BENCH_USER_DB_PORT:-15433}:5432"
+    volumes:
+      - user-benchmark-data:/var/lib/postgresql/data
+
+  toss-payout-mock:
+    profiles: [transfer]
+    build: ./service/toss-payout-mock
+    cpus: 1.0
+    mem_limit: 512m
+    memswap_limit: 512m
+    depends_on:
+      transfer-db:
+        condition: service_healthy
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx256m"
+      SPRING_PROFILES_ACTIVE: dev
+      TRANSFER_MOCK_DB_URL: jdbc:postgresql://transfer-db:5432/transfer_benchmark
+      TRANSFER_MOCK_DB_USER: benchmark
+      TRANSFER_MOCK_DB_PASSWORD: ${BENCH_DB_PASSWORD:-benchmark-local-only}
+    ports:
+      - "127.0.0.1:${BENCH_TRANSFER_PORT:-19006}:9006"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9006/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  toss-payout-mock-benchmark:
+    profiles: [payout-benchmark]
+    image: ${COMPOSE_PROJECT_NAME:-jabaclass-benchmark}-toss-payout-mock-benchmark:latest
+    build: ./service/toss-payout-mock
+    cpus: 1.0
+    mem_limit: 768m
+    memswap_limit: 768m
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx384m"
+      SPRING_PROFILES_ACTIVE: ${BENCH_PAYOUT_MOCK_PROFILES:-payout-benchmark}
+      MOCK_PAYOUT_NETWORK_DELAY_MS: ${BENCH_PAYOUT_DELAY_MS:-80}
+      MOCK_PAYOUT_BENCHMARK_FIRST_DELAY_MS: ${BENCH_PAYOUT_FIRST_DELAY_MS:-6500}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9006/actuator/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  transfer-db:
+    <<: *postgres
+    profiles: [transfer]
+    cpus: 1.0
+    mem_limit: 512m
+    memswap_limit: 512m
+    environment:
+      <<: *postgres-env
+      POSTGRES_DB: transfer_benchmark
+    ports:
+      - "127.0.0.1:${BENCH_TRANSFER_DB_PORT:-15434}:5432"
+    volumes:
+      - transfer-benchmark-data:/var/lib/postgresql/data
+
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.13.5
+    ports:
+      - "127.0.0.1:${BENCH_PROMETHEUS_PORT:-19090}:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./monitoring/prometheus/settlement-benchmark.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-benchmark-data:/prometheus
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.2.2
+    ports:
+      - "127.0.0.1:${BENCH_GRAFANA_PORT:-13000}:3000"
+    environment:
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/dev-services.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-benchmark-data:/var/lib/grafana
+
+volumes:
+  settlement-benchmark-data:
+  user-benchmark-data:
+  transfer-benchmark-data:
+  prometheus-benchmark-data:
+  grafana-benchmark-data:

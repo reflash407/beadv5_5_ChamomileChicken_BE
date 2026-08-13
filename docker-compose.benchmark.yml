@@ -112,7 +112,7 @@ services:
       - -c
       - shared_buffers=512MB
       - -c
-      - max_wal_size=1GB
+      - max_wal_size=${BENCH_SETTLEMENT_MAX_WAL_SIZE:-1GB}
       - -c
       - max_connections=50
       - -c

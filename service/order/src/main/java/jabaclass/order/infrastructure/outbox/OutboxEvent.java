@@ -1,14 +1,12 @@
 package jabaclass.order.infrastructure.outbox;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
 
 import jabaclass.order.common.model.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-
 import jakarta.persistence.Table;
 import lombok.Getter;
 
@@ -39,7 +37,8 @@ public class OutboxEvent extends BaseEntity {
 
 	private LocalDateTime lastAttemptAt;
 
-	protected OutboxEvent() {}
+	protected OutboxEvent() {
+	}
 
 	public static OutboxEvent create(
 		String aggregateType,

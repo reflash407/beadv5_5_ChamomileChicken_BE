@@ -7,10 +7,14 @@ import org.apache.kafka.common.header.Header;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import jabaclass.order.application.dto.PaymentCompletedEvent;
+import jabaclass.order.application.dto.PaymentRefundCompletedEvent;
+import jabaclass.order.application.exception.OrderErrorCode;
 import jabaclass.order.application.port.internal.OrderUseCase;
-import jabaclass.order.infrastructure.kafka.payment.dto.PaymentCompletedEvent;
+import jabaclass.order.common.error.BusinessException;
 import jabaclass.order.infrastructure.kafka.payment.dto.PaymentExpiredEvent;
 import jabaclass.order.infrastructure.kafka.payment.dto.PaymentFailedEvent;
 import lombok.RequiredArgsConstructor;
@@ -43,30 +47,30 @@ public class PaymentEventsConsumer {
 				case "PAYMENT_COMPLETED" -> handlePaymentCompleted(message);
 				case "PAYMENT_FAILED" -> handlePaymentFailed(message);
 				case "PAYMENT_EXPIRED" -> handlePaymentExpired(message);
+				case "PAYMENT_REFUND_COMPLETED" -> orderUseCase.completeRefund(
+					objectMapper.readValue(message, PaymentRefundCompletedEvent.class));
 				default -> log.warn("알 수 없는 eventType: {}", eventType);
 			}
-		} catch (Exception e) {
-			log.error("payment.events 처리 실패. eventType={}, message={}", eventType, message, e);
-			// RuntimeException으로 전파해야 Spring Kafka가 재시도/DLQ 처리를 수행함
-			throw new RuntimeException("payment.events 이벤트 처리 실패: " + eventType, e);
+		} catch (JsonProcessingException exception) {
+			throw new BusinessException(OrderErrorCode.ORDER_PAYMENT_EVENT_INVALID, exception);
 		}
 	}
 
-	private void handlePaymentCompleted(String message) throws Exception {
+	private void handlePaymentCompleted(String message) throws JsonProcessingException {
 		PaymentCompletedEvent event = objectMapper.readValue(message, PaymentCompletedEvent.class);
 		orderUseCase.completePayment(event);
 		log.info("PAYMENT_COMPLETED 처리 완료. orderId={}", event.orderId());
 	}
 
-	private void handlePaymentFailed(String message) throws Exception {
+	private void handlePaymentFailed(String message) throws JsonProcessingException {
 		PaymentFailedEvent event = objectMapper.readValue(message, PaymentFailedEvent.class);
-		orderUseCase.failPayment(event.eventId(), event.orderId(), event.depositAmount());
+		orderUseCase.failPayment(event.eventId(), event.orderId(), event.paymentId());
 		log.info("PAYMENT_FAILED 처리 완료. orderId={}", event.orderId());
 	}
 
-	private void handlePaymentExpired(String message) throws Exception {
+	private void handlePaymentExpired(String message) throws JsonProcessingException {
 		PaymentExpiredEvent event = objectMapper.readValue(message, PaymentExpiredEvent.class);
-		orderUseCase.expireOrder(event.eventId(), event.orderId(), event.depositAmount());
+		orderUseCase.expireOrder(event.eventId(), event.orderId(), event.paymentId());
 		log.info("PAYMENT_EXPIRED 처리 완료. orderId={}", event.orderId());
 	}
 }

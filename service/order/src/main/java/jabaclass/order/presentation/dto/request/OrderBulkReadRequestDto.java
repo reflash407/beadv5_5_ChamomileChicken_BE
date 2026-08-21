@@ -6,6 +6,6 @@ import java.util.UUID;
 import jakarta.validation.constraints.NotEmpty;
 
 public record OrderBulkReadRequestDto(
-    @NotEmpty List<UUID> orderIds
+	@NotEmpty List<UUID> orderIds
 ) {
 }

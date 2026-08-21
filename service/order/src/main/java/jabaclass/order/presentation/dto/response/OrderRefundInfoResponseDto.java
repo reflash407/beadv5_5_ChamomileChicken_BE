@@ -5,7 +5,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
-import jabaclass.order.infrastructure.client.payment.dto.PaymentRefundInfoResponseDto;
+import jabaclass.order.domain.model.Order;
+import jabaclass.order.domain.model.OrderRefund;
 
 public record OrderRefundInfoResponseDto(
 	UUID orderId,
@@ -14,17 +15,22 @@ public record OrderRefundInfoResponseDto(
 	BigDecimal refundRate,
 	BigDecimal paymentRefundAmount,
 	BigDecimal depositRefundAmount,
-	BigDecimal totalRefundAmount
-) {
-	public static OrderRefundInfoResponseDto of(LocalDate classStartDate, PaymentRefundInfoResponseDto refundInfo) {
+	BigDecimal totalRefundAmount,
+	UUID cancellationId,
+	String status,
+	BigDecimal sellerGrossReversalAmount) {
+	public static OrderRefundInfoResponseDto of(LocalDate start, Order o, OrderRefund c) {
 		return new OrderRefundInfoResponseDto(
-			refundInfo.orderId(),
-			classStartDate,
-			refundInfo.processedAt(),
-			refundInfo.refundRate(),
-			refundInfo.paymentRefundAmount(),
-			refundInfo.depositRefundAmount(),
-			refundInfo.totalRefundAmount()
+			o.getId(),
+			start,
+			c.getRefundedAt(),
+			c.getRefundRate(),
+			c.getPgRefundAmount(),
+			c.getDepositRefundAmount(),
+			c.getTotalRefundAmount(),
+			c.getId(),
+			c.getStatus().name(),
+			c.getSellerGrossReversalAmount()
 		);
 	}
 }

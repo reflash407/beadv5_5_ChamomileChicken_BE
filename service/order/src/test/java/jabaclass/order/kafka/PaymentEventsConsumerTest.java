@@ -3,196 +3,309 @@ package jabaclass.order.kafka;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator.ReplaceUnderscores;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import jabaclass.order.common.error.BusinessException;
+import jabaclass.order.application.exception.OrderErrorCode;
+import jabaclass.order.application.dto.PaymentRefundCompletedEvent;
+import jabaclass.order.application.port.external.DepositHoldPort;
+import jabaclass.order.application.port.external.StockReservationPort;
+import jabaclass.order.application.service.OrderRefundService;
+import jabaclass.order.application.service.OrderWorkflowService;
+import jabaclass.order.application.service.OrderWorkflowStateService;
 import jabaclass.order.domain.model.Order;
+import jabaclass.order.domain.model.OrderRefund;
+import jabaclass.order.domain.model.OrderPriceSnapshot;
 import jabaclass.order.domain.model.OrderStatus;
 import jabaclass.order.domain.repository.OrderRepository;
-import jabaclass.order.infrastructure.client.deposit.DepositAdapter;
 import jabaclass.order.infrastructure.client.payment.PaymentAdapter;
-import jabaclass.order.infrastructure.client.product.ProductAdapter;
 import jabaclass.order.infrastructure.idempotency.ProcessedEventRepository;
+import jabaclass.order.infrastructure.kafka.payment.PaymentEventsConsumer;
+import jabaclass.order.infrastructure.outbox.EventType;
+import jabaclass.order.infrastructure.outbox.OutboxEvent;
 import jabaclass.order.infrastructure.outbox.OutboxRepository;
 
-// payment.events 토픽을 order-service가 소비하는 흐름을 EmbeddedKafka로 검증
-// - 실제 Kafka Consumer 스레드 + H2 DB + Outbox까지 포함한 통합 테스트
-// - 외부 HTTP 어댑터(Product/Payment/Deposit)는 MockitoBean으로 격리
-// - DirtiesContext: 테스트마다 Kafka offset/컨텍스트 초기화
+/** 실제 Kafka 수신 후 주문 상태와 참가 서비스용 Outbox가 함께 커밋되는지 검증한다. */
 @SpringBootTest
 @ActiveProfiles("test")
-@EmbeddedKafka(partitions = 3, topics = {"payment.events", "payment.events.dlq"})
+@EmbeddedKafka(
+	partitions = 3,
+	topics = {"payment.events", "payment.events.dlq"})
 @DirtiesContext
 @DisplayNameGeneration(ReplaceUnderscores.class)
 @SuppressWarnings("NonAsciiCharacters")
 class PaymentEventsConsumerTest {
+	@Autowired
+	private KafkaTemplate<String, String> kafkaTemplate;
+	@Autowired
+	private OrderRepository orderRepository;
+	@Autowired
+	private OutboxRepository outboxRepository;
+	@Autowired
+	private ProcessedEventRepository processedEventRepository;
+	@Autowired
+	private ObjectMapper objectMapper;
+	@Autowired
+	private OrderWorkflowService workflow;
+	@Autowired
+	private OrderWorkflowStateService state;
+	@Autowired
+	private PaymentEventsConsumer consumer;
+	@MockitoBean
+	private StockReservationPort stockReservations;
+	@MockitoBean
+	private DepositHoldPort depositHolds;
+	@Autowired
+	private OrderRefundService cancellationService;
+	@MockitoBean
+	private PaymentAdapter payments;
 
-    @Autowired
-    private KafkaTemplate<String, String> kafkaTemplate;
+	@Test
+	void PAYMENT_COMPLETED는_참가서비스_응답없이_PAID와_후속이벤트를_함께_저장한다() throws Exception {
+		Order order = savedPendingOrder();
+		UUID eventId = UUID.randomUUID();
+		send("PAYMENT_COMPLETED", completed(eventId, order));
+		awaitProcessed(eventId);
+		Order updated = orderRepository.findById(order.getId()).orElseThrow();
+		assertThat(updated.getStatus()).isEqualTo(OrderStatus.PAID);
+		assertThat(updated.canCancel()).isTrue();
+		assertThat(events(order, "SETTLEMENT_PAYMENT_COMPLETED")).isEqualTo(1);
+		assertThat(events(order, "ORDER_STOCK_CONFIRM_REQUESTED")).isEqualTo(1);
+		assertThat(events(order, "ORDER_DEPOSIT_CAPTURE_REQUESTED")).isEqualTo(1);
+		assertThat(events(order, "ORDER_COMPLETED")).isEqualTo(1);
+		assertThat(outboxRepository.findAll())
+			.filteredOn(e -> e.getAggregateId().equals(order.getId().toString())
+				&& e.getEventType().name().startsWith("ORDER_"))
+			.allSatisfy(e -> assertThat(e.getEventType().getTopic()).isEqualTo("order.events"));
+		workflow.advance(order.getId());
+		verifyNoInteractions(stockReservations, depositHolds);
+	}
 
-    @Autowired
-    private OrderRepository orderRepository;
+	@Test
+	void PAYMENT_FAILED는_실패상태와_해제이벤트를_함께_저장한다() throws Exception {
+		assertTerminated("PAYMENT_FAILED", OrderStatus.FAILED);
+	}
 
-    @Autowired
-    private OutboxRepository outboxRepository;
+	@Test
+	void PAYMENT_EXPIRED는_만료상태와_해제이벤트를_함께_저장한다() throws Exception {
+		assertTerminated("PAYMENT_EXPIRED", OrderStatus.EXPIRED);
+	}
 
-    // processed_events 테이블 — 이벤트 중복 처리 방지용 멱등성 저장소
-    @Autowired
-    private ProcessedEventRepository processedEventRepository;
+	private void assertTerminated(String type, OrderStatus expected) throws Exception {
+		Order order = savedPendingOrder();
+		UUID eventId = UUID.randomUUID();
+		send(type, objectMapper.writeValueAsString(
+			new TestFailedEvent(eventId, order.getPaymentId(), order.getId())));
+		awaitProcessed(eventId);
+		Order updated = orderRepository.findById(order.getId()).orElseThrow();
+		assertThat(updated.getStatus()).isEqualTo(expected);
+		assertThat(updated.getPaymentStatusSnapshot()).isEqualTo(expected.name());
+		assertThat(events(order, "ORDER_STOCK_RELEASE_REQUESTED")).isEqualTo(1);
+		assertThat(events(order, "ORDER_DEPOSIT_RELEASE_REQUESTED")).isEqualTo(1);
+		verifyNoInteractions(stockReservations, depositHolds);
+	}
 
-    @Autowired
-    private ObjectMapper objectMapper;
+	@Test
+	void 동일_결제이벤트의_재전달은_매출과_참가서비스_이벤트를_중복생성하지_않는다() throws Exception {
+		Order order = savedPendingOrder();
+		UUID eventId = UUID.randomUUID();
+		String payload = completed(eventId, order);
+		send("PAYMENT_COMPLETED", payload);
+		awaitProcessed(eventId);
+		consumeAgain("PAYMENT_COMPLETED", payload);
+		assertThat(events(order, "SETTLEMENT_PAYMENT_COMPLETED")).isEqualTo(1);
+		assertThat(events(order, "ORDER_STOCK_CONFIRM_REQUESTED")).isEqualTo(1);
+		assertThat(events(order, "ORDER_DEPOSIT_CAPTURE_REQUESTED")).isEqualTo(1);
+		assertThat(events(order, "ORDER_COMPLETED")).isEqualTo(1);
+	}
 
-    // 외부 HTTP 어댑터 Mock — Kafka Consumer 흐름만 검증, HTTP 호출 차단
-    @MockitoBean
-    private ProductAdapter productAdapter;
+	@Test
+	void PG취소완료_이벤트는_주문취소와_재고_포인트_정산이벤트를_함께_저장한다() throws Exception {
+		Order order = savedPendingOrder(2);
+		UUID paidEvent = UUID.randomUUID();
+		send("PAYMENT_COMPLETED", completed(paidEvent, order));
+		awaitProcessed(paidEvent);
+		OrderRefund cancellation = cancellationService.beginCancellation(order.getId(), order.getUserId());
+		UUID refundEvent = UUID.randomUUID();
+		String payload = objectMapper.writeValueAsString(new PaymentRefundCompletedEvent(
+			refundEvent,
+			order.getId(),
+			order.getPaymentId(),
+			UUID.randomUUID(),
+			cancellation.getId(),
+			cancellation.getPgRefundAmount(),
+			LocalDateTime.now()
+		));
+		send("PAYMENT_REFUND_COMPLETED", payload);
+		awaitProcessed(refundEvent);
+		assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus())
+			.isEqualTo(OrderStatus.PAID);
+		assertThat(cancellationService.cancellation(order.getId()).getStatus())
+			.isEqualTo(OrderRefund.Status.COMPLETED);
+		assertThat(events(order, "ORDER_STOCK_REFUND_REQUESTED")).isEqualTo(1);
+		assertThat(events(order, "ORDER_DEPOSIT_RETURN_REQUESTED")).isEqualTo(1);
+		assertThat(events(order, "SETTLEMENT_REFUND_COMPLETED")).isEqualTo(1);
+		OutboxEvent settlementEvent = outboxRepository.findAll().stream()
+			.filter(e -> e.getAggregateId().equals(order.getId().toString())
+				&& e.getEventType() == EventType.SETTLEMENT_REFUND_COMPLETED)
+			.findFirst().orElseThrow();
+		assertThat(objectMapper.readTree(settlementEvent.getPayload()).get("quantity").asInt()).isEqualTo(2);
+		OutboxEvent pointEvent = outboxRepository.findAll().stream()
+			.filter(e -> e.getAggregateId().equals(order.getId().toString())
+				&& e.getEventType() == EventType.ORDER_DEPOSIT_RETURN_REQUESTED)
+			.findFirst().orElseThrow();
+		JsonNode json = objectMapper.readTree(pointEvent.getPayload());
+		assertThat(json.get("amount").decimalValue()).isEqualByComparingTo(cancellation.getDepositRefundAmount());
+		assertThat(json.get("cancellationId").asText()).isEqualTo(cancellation.getId().toString());
+		consumeAgain("PAYMENT_REFUND_COMPLETED", payload);
+		assertThat(events(order, "ORDER_STOCK_REFUND_REQUESTED")).isEqualTo(1);
+		assertThat(events(order, "ORDER_DEPOSIT_RETURN_REQUESTED")).isEqualTo(1);
+		assertThat(events(order, "SETTLEMENT_REFUND_COMPLETED")).isEqualTo(1);
+		workflow.cancel(order.getId());
+		verifyNoInteractions(stockReservations, depositHolds);
+	}
 
-    @MockitoBean
-    private PaymentAdapter paymentAdapter;
+	@Test
+	void 취소금액이_다르면_주문상태와_후속이벤트는_변경되지_않는다() throws Exception {
+		Order order = savedPendingOrder();
+		UUID paidEvent = UUID.randomUUID();
+		send("PAYMENT_COMPLETED", completed(paidEvent, order));
+		awaitProcessed(paidEvent);
+		OrderRefund cancellation = cancellationService.beginCancellation(order.getId(), order.getUserId());
+		UUID eventId = UUID.randomUUID();
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> cancellationService.refundConfirmed(
+				new PaymentRefundCompletedEvent(
+					eventId,
+					order.getId(),
+					order.getPaymentId(),
+					UUID.randomUUID(),
+					cancellation.getId(),
+					cancellation.getPgRefundAmount().add(BigDecimal.ONE),
+					LocalDateTime.now()
+				)))
+			.isInstanceOfSatisfying(BusinessException.class,
+				error -> assertThat(error.getErrorCode()).isEqualTo(
+					OrderErrorCode.ORDER_PAYMENT_EVENT_INVALID));
+		assertThat(orderRepository.findById(order.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PAID);
+		assertThat(cancellationService.cancellation(order.getId()).getStatus()).isEqualTo(
+			OrderRefund.Status.PROCESSING);
+		assertThat(events(order, "ORDER_STOCK_REFUND_REQUESTED")).isZero();
+		assertThat(processedEventRepository.existsById(eventId)).isFalse();
+	}
 
-    @MockitoBean
-    private DepositAdapter depositAdapter;
+	private void awaitProcessed(UUID id) {
+		await().atMost(10, SECONDS).until(() -> processedEventRepository.existsById(id));
+	}
 
-    @Test
-    void PAYMENT_COMPLETED_수신시_Order가_PAID로_변경되고_재고확정_이벤트가_저장된다() throws Exception {
-        Order order = savedPendingOrder();
-        UUID eventId = UUID.randomUUID();
+	private void consumeAgain(String type, String payload) {
+		ConsumerRecord<String, String> record = new org.apache.kafka.clients.consumer.ConsumerRecord<String, String>(
+			"payment.events",
+			0,
+			0,
+			null,
+			payload
+		);
+		record.headers().add("eventType", type.getBytes(StandardCharsets.UTF_8));
+		consumer.consume(record);
+	}
 
-        send("PAYMENT_COMPLETED", objectMapper.writeValueAsString(
-            new TestEvent(
-                eventId, UUID.randomUUID(), order.getId(), UUID.randomUUID(),
-                new BigDecimal("10000"), null
-            )
-        ));
+	private long events(Order order, String type) {
+		return outboxRepository.findAll().stream()
+			.filter(
+				e ->
+					e.getAggregateId().equals(order.getId().toString())
+						&& e.getEventType().name().equals(type))
+			.count();
+	}
 
-        // Kafka Consumer는 별도 스레드 — await으로 비동기 처리 완료 대기
-        await().atMost(5, SECONDS).untilAsserted(() -> {
-            Order updated = orderRepository.findById(order.getId()).orElseThrow();
-            assertThat(updated.getStatus()).isEqualTo(OrderStatus.PAID);
-        });
+	private Order savedPendingOrder() {
+		return savedPendingOrder(1);
+	}
 
-        // Order 상태 변경 + Outbox 저장이 같은 트랜잭션으로 원자적으로 커밋됐는지 검증
-        assertThat(outboxRepository.findAll())
-            .anyMatch(e -> e.getEventType().name().equals("ORDER_COMPLETED"));
-        assertThat(outboxRepository.findAll())
-            .anyMatch(e -> e.getEventType().name().equals("ORDER_RESERVATION_CONFIRMED"));
-        assertThat(outboxRepository.findAll())
-            .anyMatch(e -> e.getPayload().contains(order.getUserId().toString()));
-        assertThat(outboxRepository.findAll())
-            .anyMatch(e -> e.getEventType().name().equals("SETTLEMENT_PAYMENT_COMPLETED"));
-        // eventId가 processed_events에 저장됐는지 — 중복 수신 시 재처리 차단 확인
-        assertThat(processedEventRepository.existsById(eventId)).isTrue();
-    }
+	private Order savedPendingOrder(int quantity) {
+		UUID product = UUID.randomUUID();
+		Order order =
+			orderRepository.save(
+				Order.pending(
+					UUID.randomUUID(),
+					product,
+					UUID.randomUUID(),
+					quantity,
+					new BigDecimal("10000"),
+					null,
+					new BigDecimal("3000"),
+					"TOSS",
+					UUID.randomUUID().toString(),
+					"request",
+					Instant.now().plusSeconds(600)
+				));
+		order.quote(
+			new OrderPriceSnapshot(
+				product,
+				UUID.randomUUID(),
+				order.getProductScheduleId(),
+				"수업",
+				LocalDateTime.now().plusDays(10),
+				quantity,
+				new BigDecimal("10000"),
+				new BigDecimal("10000").multiply(BigDecimal.valueOf(quantity)),
+				BigDecimal.ZERO,
+				BigDecimal.ZERO,
+				new BigDecimal("10000").multiply(BigDecimal.valueOf(quantity)),
+				new BigDecimal("10000").multiply(BigDecimal.valueOf(quantity))
+			));
+		order.attachPayment(UUID.randomUUID());
+		return orderRepository.save(order);
+	}
 
-    @Test
-    void PAYMENT_FAILED_수신시_Order가_FAILED로_변경되고_보상_이벤트가_저장된다() throws Exception {
-        Order order = savedPendingOrder();
-        UUID eventId = UUID.randomUUID();
+	private String completed(UUID eventId, Order order) throws Exception {
+		return objectMapper.writeValueAsString(
+			new TestEvent(
+				eventId,
+				order.getPaymentId(),
+				order.getId(),
+				LocalDateTime.now(java.time.ZoneOffset.UTC),
+				order.getPgAmount()
+			));
+	}
 
-        send("PAYMENT_FAILED", objectMapper.writeValueAsString(
-            new TestFailedEvent(eventId, UUID.randomUUID(), order.getId(), new BigDecimal("3000"))
-        ));
+	private void send(String eventType, String payload) throws Exception {
+		ProducerRecord<String, String> record = new ProducerRecord<>("payment.events",
+			objectMapper.readTree(payload).get("orderId").asText(), payload);
+		record.headers().add("eventType", eventType.getBytes(StandardCharsets.UTF_8));
+		kafkaTemplate.send(record).get(10, SECONDS);
+	}
 
-        await().atMost(10, SECONDS).untilAsserted(() -> {
-            Order updated = orderRepository.findById(order.getId()).orElseThrow();
-            assertThat(updated.getStatus()).isEqualTo(OrderStatus.FAILED);
-            // Saga 보상 트랜잭션 — 상태 변경과 보상 이벤트 저장이 함께 끝날 때까지 대기
-            assertThat(outboxRepository.findAll())
-                .anyMatch(e -> e.getEventType().name().equals("ORDER_RESERVATION_RELEASED"));
-            assertThat(outboxRepository.findAll())
-                .anyMatch(e -> e.getEventType().name().equals("ORDER_DEPOSIT_REFUND_REQUESTED"));
-            assertThat(processedEventRepository.existsById(eventId)).isTrue();
-        });
-    }
+	record TestEvent(
+		UUID eventId,
+		UUID paymentId,
+		UUID orderId,
+		LocalDateTime occurredAt,
+		BigDecimal pgAmount) {
+	}
 
-    @Test
-    void PAYMENT_EXPIRED_수신시_Order가_EXPIRED로_변경되고_보상_이벤트가_저장된다() throws Exception {
-        Order order = savedPendingOrder();
-        UUID eventId = UUID.randomUUID();
-
-        send("PAYMENT_EXPIRED", objectMapper.writeValueAsString(
-            new TestFailedEvent(eventId, UUID.randomUUID(), order.getId(), new BigDecimal("5000"))
-        ));
-
-        await().atMost(5, SECONDS).untilAsserted(() -> {
-            Order updated = orderRepository.findById(order.getId()).orElseThrow();
-            assertThat(updated.getStatus()).isEqualTo(OrderStatus.EXPIRED);
-        });
-
-        // 만료는 예치금 환불 없이 재고 해제만 보상
-        assertThat(outboxRepository.findAll())
-            .anyMatch(e -> e.getEventType().name().equals("ORDER_RESERVATION_RELEASED"));
-        assertThat(processedEventRepository.existsById(eventId)).isTrue();
-    }
-
-    @Test
-    void 동일_eventId로_중복_수신시_한_번만_처리된다() throws Exception {
-        Order order = savedPendingOrder();
-        UUID eventId = UUID.randomUUID();
-        String payload = objectMapper.writeValueAsString(
-            new TestEvent(
-                eventId, UUID.randomUUID(), order.getId(), UUID.randomUUID(),
-                new BigDecimal("10000"), null
-            )
-        );
-
-        // 첫 번째 전송 후 processedEvent 커밋 확인 뒤 두 번째 전송
-        // → 두 번째 메시지 도착 시점에 existsById=true → 멱등성 가드가 즉시 return
-        send("PAYMENT_COMPLETED", payload);
-        await().atMost(5, SECONDS).until(() -> processedEventRepository.existsById(eventId));
-
-        send("PAYMENT_COMPLETED", payload);
-
-        await().atMost(5, SECONDS).untilAsserted(() -> {
-            Order updated = orderRepository.findById(order.getId()).orElseThrow();
-            assertThat(updated.getStatus()).isEqualTo(OrderStatus.PAID);
-        });
-
-        // 같은 order에 대한 ORDER_RESERVATION_CONFIRMED가 정확히 1개인지 확인
-        long confirmedCount = outboxRepository.findAll().stream()
-            .filter(e -> e.getEventType().name().equals("ORDER_RESERVATION_CONFIRMED")
-                && e.getAggregateId().equals(order.getId().toString()))
-            .count();
-        assertThat(confirmedCount).isEqualTo(1);
-    }
-
-    private Order savedPendingOrder() {
-        Order order = Order.create(
-            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1, new BigDecimal("10000")
-        );
-        return orderRepository.save(order);
-    }
-    // eventType 헤더를 포함한 Kafka 메시지 전송 — 실제 PaymentEventsConsumer가 헤더로 이벤트 종류를 구분
-    private void send(String eventType, String payload) {
-        ProducerRecord<String, String> record = new ProducerRecord<>("payment.events", payload);
-        record.headers().add("eventType", eventType.getBytes(StandardCharsets.UTF_8));
-        kafkaTemplate.send(record);
-    }
-
-    // 테스트용 이벤트 페이로드 — 실제 Payment 서비스가 발행하는 이벤트 구조와 동일하게 맞춤
-    record TestEvent(
-        UUID eventId,
-        UUID paymentId,
-        UUID orderId,
-        UUID productId,
-        BigDecimal totalAmount,
-        java.time.LocalDateTime occurredAt
-    ) {}
-    record TestFailedEvent(UUID eventId, UUID paymentId, UUID orderId, BigDecimal depositAmount) {}
+	record TestFailedEvent(UUID eventId, UUID paymentId, UUID orderId) {
+	}
 }

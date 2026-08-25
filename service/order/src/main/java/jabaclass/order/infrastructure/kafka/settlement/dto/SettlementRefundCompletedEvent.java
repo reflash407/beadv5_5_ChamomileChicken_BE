@@ -12,6 +12,32 @@ public record SettlementRefundCompletedEvent(
 	UUID sellerId,
 	UUID productId,
 	BigDecimal settlementBaseAmount,
-	LocalDateTime occurredAt
-) {
+	LocalDateTime occurredAt,
+	UUID orderCancellationId,
+	String sourceOperationId,
+	int quantity) {
+	public SettlementRefundCompletedEvent(
+		UUID eventId,
+		UUID orderId,
+		UUID paymentId,
+		UUID refundId,
+		UUID sellerId,
+		UUID productId,
+		BigDecimal settlementBaseAmount,
+		LocalDateTime occurredAt
+	) {
+		this(
+			eventId,
+			orderId,
+			paymentId,
+			refundId,
+			sellerId,
+			productId,
+			settlementBaseAmount,
+			occurredAt,
+			refundId,
+			"REFUND:" + refundId,
+			1
+		);
+	}
 }

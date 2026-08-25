@@ -7,8 +7,12 @@ import org.springframework.web.client.RestTemplate;
 @Configuration
 public class RestTemplateConfig {
 
-    @Bean
-    public RestTemplate restTemplate() {
-        return new RestTemplate();
-    }
+	@Bean
+	public RestTemplate restTemplate() {
+		org.springframework.http.client.SimpleClientHttpRequestFactory factory =
+			new org.springframework.http.client.SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(3000);
+		factory.setReadTimeout(7000);
+		return new RestTemplate(factory);
+	}
 }

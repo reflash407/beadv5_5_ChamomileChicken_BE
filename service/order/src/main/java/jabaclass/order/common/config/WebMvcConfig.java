@@ -14,12 +14,12 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class WebMvcConfig implements WebMvcConfigurer {
 
-    private final CurrentUserArgumentResolver currentUserArgumentResolver;
-    private final CurrentUserRoleArgumentResolver currentUserRoleArgumentResolver;
+	private final CurrentUserArgumentResolver currentUserArgumentResolver;
+	private final CurrentUserRoleArgumentResolver currentUserRoleArgumentResolver;
 
-    @Override
-    public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
-        resolvers.add(currentUserArgumentResolver);
-        resolvers.add(currentUserRoleArgumentResolver);
-    }
+	@Override
+	public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
+		resolvers.add(currentUserArgumentResolver);
+		resolvers.add(currentUserRoleArgumentResolver);
+	}
 }

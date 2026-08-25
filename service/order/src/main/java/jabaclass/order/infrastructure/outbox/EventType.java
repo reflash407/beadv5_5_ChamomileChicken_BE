@@ -1,6 +1,12 @@
 package jabaclass.order.infrastructure.outbox;
 
 public enum EventType {
+	ORDER_STOCK_CONFIRM_REQUESTED("order.events"),
+	ORDER_DEPOSIT_CAPTURE_REQUESTED("order.events"),
+	ORDER_STOCK_REFUND_REQUESTED("order.events"),
+	ORDER_DEPOSIT_RETURN_REQUESTED("order.events"),
+	ORDER_STOCK_RELEASE_REQUESTED("order.events"),
+	ORDER_DEPOSIT_RELEASE_REQUESTED("order.events"),
 	ORDER_COMPLETED("order.events"),
 	ORDER_RESERVATION_CONFIRMED("order.events"),
 	ORDER_RESERVATION_RELEASED("order.events"),

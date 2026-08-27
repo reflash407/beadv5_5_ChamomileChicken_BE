@@ -33,6 +33,7 @@ import jabaclass.settlement.infrastructure.batch.reader.SettlementRedisTotalsIte
 import jabaclass.settlement.infrastructure.batch.validator.SettlementAggregationJobParametersValidator;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisBufferWithFeeStatements;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisFeeStatements;
+import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisLuaCalculationAggregator;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisPipelineCalculationAggregator;
 
 @Configuration
@@ -117,6 +118,13 @@ public class SettlementRedisAggregationJobConfig {
 		return new SettlementRedisBufferWithFeeStatements(new SettlementRedisPipelineCalculationAggregator(redis), fees);
 	}
 
+	@Bean
+	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "lua")
+	public SettlementAggregationBuffer settlementRedisLuaBuffer(
+		StringRedisTemplate redis, SettlementRedisFeeStatements fees
+	) {
+		return new SettlementRedisBufferWithFeeStatements(new SettlementRedisLuaCalculationAggregator(redis), fees);
+	}
 
 
 

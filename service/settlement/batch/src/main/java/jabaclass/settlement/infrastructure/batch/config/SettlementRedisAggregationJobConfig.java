@@ -34,6 +34,8 @@ import jabaclass.settlement.infrastructure.batch.validator.SettlementAggregation
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisBufferWithFeeStatements;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisFeeStatements;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisLuaCalculationAggregator;
+import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisLuaHashCalculationAggregator;
+import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisLuaNetDerivedCalculationAggregator;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisPipelineCalculationAggregator;
 
 @Configuration
@@ -126,7 +128,21 @@ public class SettlementRedisAggregationJobConfig {
 		return new SettlementRedisBufferWithFeeStatements(new SettlementRedisLuaCalculationAggregator(redis), fees);
 	}
 
+	@Bean
+	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "lua-net-derived")
+	public SettlementAggregationBuffer settlementRedisLuaNetDerivedBuffer(
+		StringRedisTemplate redis, SettlementRedisFeeStatements fees
+	) {
+		return new SettlementRedisBufferWithFeeStatements(new SettlementRedisLuaNetDerivedCalculationAggregator(redis), fees);
+	}
 
+	@Bean
+	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "lua-hash-scan")
+	public SettlementAggregationBuffer settlementRedisLuaHashBuffer(
+		StringRedisTemplate redis, SettlementRedisFeeStatements fees
+	) {
+		return new SettlementRedisBufferWithFeeStatements(new SettlementRedisLuaHashCalculationAggregator(redis), fees);
+	}
 
 
 

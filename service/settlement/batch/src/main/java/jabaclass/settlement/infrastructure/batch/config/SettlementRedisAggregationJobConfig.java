@@ -30,8 +30,13 @@ import jabaclass.settlement.infrastructure.batch.listener.SettlementJobExecution
 import jabaclass.settlement.infrastructure.batch.listener.SettlementRedisBufferListener;
 import jabaclass.settlement.infrastructure.batch.reader.SettlementRedisCalculationItemReader;
 import jabaclass.settlement.infrastructure.batch.reader.SettlementRedisTotalsItemReader;
+import jabaclass.settlement.infrastructure.batch.transaction.SettlementPersistenceTransactionPacer;
 import jabaclass.settlement.infrastructure.batch.validator.SettlementAggregationJobParametersValidator;
+import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisBitfieldRangeCalculationAggregator;
+import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisBitfieldScanCalculationAggregator;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisBufferWithFeeStatements;
+import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisFeeBitfieldRangeAggregator;
+import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisFeeBitfieldScanAggregator;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisFeeStatements;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisLuaCalculationAggregator;
 import jabaclass.settlement.infrastructure.persistence.redis.SettlementRedisLuaHashCalculationAggregator;
@@ -45,6 +50,7 @@ public class SettlementRedisAggregationJobConfig {
 	public static final String JOB_NAME = "settlementRedisAggregationJob";
 	private static final String REDIS_READ_SIZE = "${settlement.batch.aggregate.redis-batch-size:1000}";
 	private static final String REDIS_SAVE_SIZE = "${settlement.batch.aggregate.redis-save-size:500}";
+	private static final String REDIS_SAVE_ROWS_PER_SECOND = "${settlement.batch.aggregate.redis-save-rows-per-second:0}";
 	private static final String REDIS_IMPLEMENTATION = "settlement.batch.aggregate.redis-implementation";
 
 	@Bean
@@ -101,11 +107,17 @@ public class SettlementRedisAggregationJobConfig {
 		@Qualifier("settlementRedisTotalsReader") ItemStreamReader<SettlementAggregationTotals> reader,
 		@Qualifier("settlementRedisTotalsWriter") ItemWriter<SettlementAggregationTotals> writer,
 		SettlementBatchTimingListener timing,
-		@Value(REDIS_SAVE_SIZE) int size
+		@Value(REDIS_SAVE_SIZE) int size,
+		@Value(REDIS_SAVE_ROWS_PER_SECOND) int rowsPerSecond
 	) {
+		if (rowsPerSecond < 0) {
+			throw new IllegalArgumentException("정산 저장의 초당 건수 제한은 음수일 수 없습니다.");
+		}
+		PlatformTransactionManager persistenceTransactionManager = rowsPerSecond == 0
+			? tx : new SettlementPersistenceTransactionPacer(tx, size, rowsPerSecond);
 		return new StepBuilder("settlementRedisPersistenceStep", repository)
 			.<SettlementAggregationTotals, SettlementAggregationTotals>chunk(size)
-			.transactionManager(tx)
+			.transactionManager(persistenceTransactionManager)
 			.reader(reader)
 			.writer(writer)
 			.listener((StepListener)timing)
@@ -113,7 +125,7 @@ public class SettlementRedisAggregationJobConfig {
 	}
 
 	@Bean
-	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "pipeline", matchIfMissing = true)
+	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "pipeline")
 	public SettlementAggregationBuffer settlementRedisPipelineBuffer(
 		StringRedisTemplate redis, SettlementRedisFeeStatements fees
 	) {
@@ -144,7 +156,39 @@ public class SettlementRedisAggregationJobConfig {
 		return new SettlementRedisBufferWithFeeStatements(new SettlementRedisLuaHashCalculationAggregator(redis), fees);
 	}
 
+	@Bean
+	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "bitfield-scan")
+	public SettlementAggregationBuffer settlementRedisBitfieldScanBuffer(
+		StringRedisTemplate redis, SettlementRedisFeeStatements fees
+	) {
+		return new SettlementRedisBufferWithFeeStatements(new SettlementRedisBitfieldScanCalculationAggregator(redis), fees);
+	}
 
+	@Bean
+	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "bitfield-range")
+	public SettlementAggregationBuffer settlementRedisBitfieldRangeBuffer(
+		StringRedisTemplate redis, SettlementRedisFeeStatements fees
+	) {
+		return new SettlementRedisBufferWithFeeStatements(new SettlementRedisBitfieldRangeCalculationAggregator(redis), fees);
+	}
+
+	@Bean
+	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "bitfield-fee-range", matchIfMissing = true)
+	public SettlementAggregationBuffer settlementRedisFeeBitfieldRangeBuffer(StringRedisTemplate redis) {
+		return new SettlementRedisFeeBitfieldRangeAggregator(redis);
+	}
+
+	@Bean
+	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "bitfield-fee-scan")
+	public SettlementAggregationBuffer settlementRedisFeeBitfieldScanBuffer(StringRedisTemplate redis) {
+		return new SettlementRedisFeeBitfieldScanAggregator(redis);
+	}
+
+	@Bean
+	@ConditionalOnProperty(name = REDIS_IMPLEMENTATION, havingValue = "bitfield-fee-scan-ordered")
+	public SettlementAggregationBuffer settlementRedisOrderedFeeBitfieldScanBuffer(StringRedisTemplate redis) {
+		return new SettlementRedisFeeBitfieldScanAggregator(redis, true);
+	}
 
 	@Bean
 	@StepScope

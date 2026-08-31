@@ -25,6 +25,7 @@ import jabaclass.settlement.common.error.BusinessException;
 import jabaclass.settlement.common.error.ErrorCode;
 import jabaclass.settlement.application.exception.SettlementBatchErrorCode;
 import jabaclass.settlement.infrastructure.batch.config.SettlementCalculateJobConfig;
+import jabaclass.settlement.infrastructure.batch.config.SettlementRedisAggregationJobConfig;
 import jabaclass.settlement.infrastructure.batch.lock.SettlementBatchLockManager;
 import jabaclass.settlement.infrastructure.batch.lock.SettlementCalculationRunLock;
 import jabaclass.settlement.infrastructure.batch.reader.SettlementCalculationWindow;
@@ -79,6 +80,8 @@ public class SettlementBatchJobLauncher {
 				calculationJobName, SettlementBatchErrorCode.SETTLEMENT_CALCULATE_FAILED, true);
 			case "aggregate" -> new RequestedJob(
 				AGGREGATION_JOB, SettlementBatchErrorCode.SETTLEMENT_AGGREGATE_FAILED);
+			case "aggregate-redis" -> new RequestedJob(
+				SettlementRedisAggregationJobConfig.JOB_NAME, SettlementBatchErrorCode.SETTLEMENT_AGGREGATE_FAILED);
 			default -> throw new BusinessException(SettlementBatchErrorCode.SETTLEMENT_BATCH_PARAMETER_INVALID);
 		};
 		if (requested.isCalculation()) {

@@ -1,0 +1,29 @@
+server:
+  port: ${TRANSFER_MOCK_PORT:9006}
+spring:
+  application:
+    name: toss-payout-mock
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  datasource:
+    url: ${TRANSFER_MOCK_DB_URL:jdbc:h2:file:./data/transfer-mock;DB_CLOSE_ON_EXIT=FALSE}
+    username: ${TRANSFER_MOCK_DB_USER:sa}
+    password: ${TRANSFER_MOCK_DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+mock-payout:
+  api-key: ${MOCK_PAYOUT_API_KEY:mock_payout_key}
+  security-key: ${MOCK_PAYOUT_SECURITY_KEY:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+  webhook-url: ${MOCK_PAYOUT_WEBHOOK_URL:}
+  scenario: ${MOCK_PAYOUT_SCENARIO:NORMAL}
+  network-delay-ms: ${MOCK_PAYOUT_NETWORK_DELAY_MS:50}
+  slow-response-ms: ${MOCK_PAYOUT_SLOW_RESPONSE_MS:8000}
+  processing-delay-ms: ${MOCK_PAYOUT_PROCESSING_DELAY_MS:1500}
+  webhook-delay-ms: ${MOCK_PAYOUT_WEBHOOK_DELAY_MS:1000}

@@ -1,0 +1,2 @@
+mock-payout:
+  benchmark-submit-path: /benchmark/timeout/v2/payouts

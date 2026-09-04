@@ -1,6 +1,6 @@
 package jabaclass.ai.application.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
@@ -9,17 +9,17 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import jabaclass.ai.application.exception.AiProviderException;
+import jabaclass.ai.application.port.external.ProductEmbeddingPort;
+import jabaclass.ai.domain.model.ProductEmbedding;
+import jabaclass.ai.domain.model.ProductEmbeddingMetadata;
 import jabaclass.ai.domain.repository.ProductEmbeddingRepository;
 import jabaclass.ai.domain.repository.RecommendationCacheRepository;
 import jabaclass.ai.domain.repository.UserVectorCacheRepository;
-import jabaclass.ai.infrastructure.external.openai.EmbeddingService;
-import jabaclass.ai.infrastructure.kafka.ProductAiSyncedEvent;
-import jabaclass.ai.infrastructure.persistence.command.ProductEmbeddingUpsertCommand;
 
 @ExtendWith(MockitoExtension.class)
 class ProductEmbeddingSyncServiceTest {
@@ -28,7 +28,7 @@ class ProductEmbeddingSyncServiceTest {
 	private ProductEmbeddingSyncService productEmbeddingSyncService;
 
 	@Mock
-	private EmbeddingService embeddingService;
+	private ProductEmbeddingPort productEmbeddingPort;
 
 	@Mock
 	private ProductEmbeddingRepository productEmbeddingRepository;
@@ -41,39 +41,30 @@ class ProductEmbeddingSyncServiceTest {
 
 	@Test
 	void 상품_동기화시_임베딩을_생성하고_profile과_snapshot캐시를_무효화한다() {
-		UUID eventId = UUID.fromString("11111111-2222-3333-4444-555555555555");
-		UUID productId = UUID.fromString("66666666-7777-8888-9999-000000000000");
-		ProductAiSyncedEvent payload = new ProductAiSyncedEvent(
-			eventId,
-			productId,
-			"가죽 공예 클래스",
-			"지갑 만들기",
-			new BigDecimal("89000"),
-			"서울 을지로",
-			"ENABLE",
-			12
-		);
-		float[] embedding = new float[] { 0.1f, 0.2f, 0.3f };
-		given(embeddingService.embedProductText("가죽 공예 클래스", "지갑 만들기", "서울 을지로"))
+		ProductEmbeddingMetadata product = product();
+		float[] embedding = new float[ProductEmbedding.DIMENSIONS];
+		embedding[0] = 0.1f;
+		given(productEmbeddingPort.embed("상품명: 가죽 공예 클래스\n설명: 지갑 만들기\n주소: 서울 을지로"))
 			.willReturn(embedding);
 
-		productEmbeddingSyncService.saveOrUpdate(payload);
+		productEmbeddingSyncService.saveOrUpdate(product);
 
-		ArgumentCaptor<ProductEmbeddingUpsertCommand> captor =
-			ArgumentCaptor.forClass(ProductEmbeddingUpsertCommand.class);
-		then(productEmbeddingRepository).should().upsert(captor.capture());
-
-		ProductEmbeddingUpsertCommand command = captor.getValue();
-		assertThat(command.productId()).isEqualTo(productId);
-		assertThat(command.title()).isEqualTo("가죽 공예 클래스");
-		assertThat(command.description()).isEqualTo("지갑 만들기");
-		assertThat(command.price()).isEqualByComparingTo("89000");
-		assertThat(command.roadAddress()).isEqualTo("서울 을지로");
-		assertThat(command.status()).isEqualTo("ENABLE");
-		assertThat(command.popularity()).isEqualTo(12);
-		assertThat(command.embedding()).isSameAs(embedding);
+		then(productEmbeddingRepository).should().upsert(product, embedding);
 		then(userVectorCacheRepository).should().deleteAllProfiles();
 		then(recommendationCacheRepository).should().deleteAll();
+	}
+
+	@Test
+	void 차원이_다른_임베딩은_저장하지_않는다() {
+		given(productEmbeddingPort.embed("상품명: 가죽 공예 클래스\n설명: 지갑 만들기\n주소: 서울 을지로"))
+			.willReturn(new float[] { 0.1f, 0.2f });
+
+		assertThatThrownBy(() -> productEmbeddingSyncService.saveOrUpdate(product()))
+			.isInstanceOf(AiProviderException.class);
+
+		then(productEmbeddingRepository).shouldHaveNoInteractions();
+		then(userVectorCacheRepository).shouldHaveNoInteractions();
+		then(recommendationCacheRepository).shouldHaveNoInteractions();
 	}
 
 	@Test
@@ -85,6 +76,18 @@ class ProductEmbeddingSyncServiceTest {
 		then(productEmbeddingRepository).should().deleteByProductId(productId);
 		then(userVectorCacheRepository).should().deleteAllProfiles();
 		then(recommendationCacheRepository).should().deleteAll();
-		then(embeddingService).shouldHaveNoInteractions();
+		then(productEmbeddingPort).shouldHaveNoInteractions();
+	}
+
+	private ProductEmbeddingMetadata product() {
+		return new ProductEmbeddingMetadata(
+			UUID.fromString("66666666-7777-8888-9999-000000000000"),
+			"가죽 공예 클래스",
+			"지갑 만들기",
+			new BigDecimal("89000"),
+			"서울 을지로",
+			"ENABLE",
+			12
+		);
 	}
 }

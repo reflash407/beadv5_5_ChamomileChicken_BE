@@ -88,13 +88,25 @@ public class RecommendationService implements RecommendationUseCase {
 			}
 
 			RecommendationResponseDto pendingResponse = buildResponse(RecommendationStatus.PENDING, candidates);
-			recommendationCacheRepository.save(userId, pendingResponse);
+			UUID generationId = UUID.randomUUID();
+			RecommendationResponseDto existing = recommendationCacheRepository.startGeneration(
+				userId,
+				generationId,
+				pendingResponse
+			);
+			if (existing != null) {
+				return existing;
+			}
+
 			try {
-				recommendationReasonAsyncService.generateAndCache(userId, userVector, candidates);
+				recommendationReasonAsyncService.generateAndCache(userId, generationId, candidates, pendingResponse);
 			} catch (TaskRejectedException e) {
 				log.warn("추천 이유 비동기 작업 등록 실패. 기본 사유로 응답합니다.", e);
-				RecommendationResponseDto failedResponse = buildResponse(RecommendationStatus.FAILED, candidates);
-				recommendationCacheRepository.save(userId, failedResponse);
+				RecommendationResponseDto failedResponse = new RecommendationResponseDto(
+					RecommendationStatus.FAILED,
+					pendingResponse.recommendations()
+				);
+				recommendationCacheRepository.finishGeneration(userId, generationId, failedResponse);
 				return failedResponse;
 			}
 

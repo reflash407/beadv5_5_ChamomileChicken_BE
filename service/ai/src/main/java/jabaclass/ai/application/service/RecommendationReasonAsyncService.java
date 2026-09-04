@@ -11,8 +11,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jabaclass.ai.application.dto.CandidateClassDto;
-import jabaclass.ai.application.port.external.AiGatewayPort;
-import jabaclass.ai.domain.model.UserVector;
+import jabaclass.ai.application.port.external.RecommendationReasonPort;
 import jabaclass.ai.domain.repository.RecommendationCacheRepository;
 import jabaclass.ai.presentation.dto.response.RecommendationItemDto;
 import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
@@ -25,20 +24,19 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @Slf4j
 public class RecommendationReasonAsyncService {
-	private static final String DEFAULT_REASON = "사용자 취향과 유사한 클래스입니다.";
 
-	private final AiGatewayPort aiGatewayPort;
+	private final RecommendationReasonPort recommendationReasonPort;
 	private final RecommendationCacheRepository recommendationCacheRepository;
 	private final Counter recommendationReasonSuccessCounter;
 	private final Counter recommendationReasonFailureCounter;
 	private final Timer recommendationReasonLatencyTimer;
 
 	public RecommendationReasonAsyncService(
-		AiGatewayPort aiGatewayPort,
+		RecommendationReasonPort recommendationReasonPort,
 		RecommendationCacheRepository recommendationCacheRepository,
 		MeterRegistry meterRegistry
 	) {
-		this.aiGatewayPort = aiGatewayPort;
+		this.recommendationReasonPort = recommendationReasonPort;
 		this.recommendationCacheRepository = recommendationCacheRepository;
 		this.recommendationReasonSuccessCounter = meterRegistry.counter("ai.recommendation.reason.success");
 		this.recommendationReasonFailureCounter = meterRegistry.counter("ai.recommendation.reason.failure");
@@ -48,40 +46,42 @@ public class RecommendationReasonAsyncService {
 	@Async("recommendationReasonExecutor")
 	public void generateAndCache(
 		UUID userId,
-		UserVector userVector,
-		List<CandidateClassDto> candidates
+		UUID generationId,
+		List<CandidateClassDto> candidates,
+		RecommendationResponseDto pendingResponse
 	) {
 		Timer.Sample sample = Timer.start();
 		try {
-			Map<UUID, String> reasonMap = aiGatewayPort.generateRecommendationReasons(userVector, candidates);
-			List<RecommendationItemDto> items = candidates.stream()
-				.map(candidate -> new RecommendationItemDto(
-					candidate.productId(),
-					candidate.title(),
-					reasonMap.getOrDefault(candidate.productId(), DEFAULT_REASON)
-				))
-				.toList();
-			recommendationCacheRepository.save(
-				userId,
-				new RecommendationResponseDto(RecommendationStatus.COMPLETED, items)
-			);
-			recommendationReasonSuccessCounter.increment();
-		} catch (Exception e) {
-			log.warn("Async OpenAI recommendation reason generation failed. userId={}", userId, e);
-			List<RecommendationItemDto> fallbackItems = candidates.stream()
-				.map(candidate -> new RecommendationItemDto(
-					candidate.productId(),
-					candidate.title(),
-					DEFAULT_REASON
-				))
-				.toList();
-			recommendationCacheRepository.save(
-				userId,
-				new RecommendationResponseDto(RecommendationStatus.FAILED, fallbackItems)
-			);
-			recommendationReasonFailureCounter.increment();
+			RecommendationResponseDto result = generateResult(userId, candidates, pendingResponse.recommendations());
+			recommendationCacheRepository.finishGeneration(userId, generationId, result);
+		} catch (RuntimeException e) {
+			log.error("추천 이유 결과를 Redis에 저장하지 못했습니다. userId={}, generationId={}", userId, generationId, e);
 		} finally {
 			sample.stop(recommendationReasonLatencyTimer);
+		}
+	}
+
+	private RecommendationResponseDto generateResult(
+		UUID userId,
+		List<CandidateClassDto> candidates,
+		List<RecommendationItemDto> pendingItems
+	) {
+		try {
+			Map<UUID, String> reasons = recommendationReasonPort.generateRecommendationReasons(candidates);
+			List<RecommendationItemDto> items = pendingItems.stream()
+				.map(item -> new RecommendationItemDto(
+					item.productId(),
+					item.title(),
+					reasons.getOrDefault(item.productId(), item.reason())
+				))
+				.toList();
+
+			recommendationReasonSuccessCounter.increment();
+			return new RecommendationResponseDto(RecommendationStatus.COMPLETED, items);
+		} catch (RuntimeException e) {
+			log.warn("추천 이유 생성 실패. userId={}", userId, e);
+			recommendationReasonFailureCounter.increment();
+			return new RecommendationResponseDto(RecommendationStatus.FAILED, pendingItems);
 		}
 	}
 }

@@ -45,10 +45,3 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
-
-openai:
-  api:
-    key: ${OPENAI_API_KEY:}
-  http:
-    connect-timeout: 2s
-    read-timeout: 8s

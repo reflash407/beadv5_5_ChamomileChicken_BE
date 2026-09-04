@@ -57,11 +57,14 @@ public class KafkaConfig {
 	}
 
 	@Bean
-	public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory() {
+	public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
+		@Value("${spring.kafka.listener.auto-startup:true}") boolean autoStartup
+	) {
 		ConcurrentKafkaListenerContainerFactory<String, String> factory =
 			new ConcurrentKafkaListenerContainerFactory<>();
 		factory.setConsumerFactory(consumerFactory());
 		factory.setCommonErrorHandler(errorHandler());
+		factory.setAutoStartup(autoStartup);
 		return factory;
 	}
 

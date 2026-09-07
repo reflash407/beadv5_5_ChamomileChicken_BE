@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     implementation project(':service:settlement:core')
+    implementation project(':service:payout-contract')
     implementation 'org.springframework.boot:spring-boot-starter-batch-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.springframework:spring-web'

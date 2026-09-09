@@ -1,8 +1,8 @@
-package jabaclass.ai.domain.repository;
+package jabaclass.ai.application.port.persistence;
 
 import java.util.UUID;
 
-import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
+import jabaclass.ai.application.dto.RecommendationResponseDto;
 
 public interface RecommendationCacheRepository {
 

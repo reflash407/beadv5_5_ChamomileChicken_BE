@@ -11,11 +11,11 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jabaclass.ai.application.dto.CandidateClassDto;
+import jabaclass.ai.application.dto.RecommendationItemDto;
+import jabaclass.ai.application.dto.RecommendationResponseDto;
+import jabaclass.ai.application.dto.RecommendationStatus;
 import jabaclass.ai.application.port.external.RecommendationReasonPort;
-import jabaclass.ai.domain.repository.RecommendationCacheRepository;
-import jabaclass.ai.presentation.dto.response.RecommendationItemDto;
-import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
-import jabaclass.ai.presentation.dto.response.RecommendationStatus;
+import jabaclass.ai.application.port.persistence.RecommendationCacheRepository;
 import lombok.extern.slf4j.Slf4j;
 
 /**

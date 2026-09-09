@@ -9,8 +9,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import jabaclass.ai.application.dto.CandidateClassDto;
+import jabaclass.ai.application.port.persistence.CandidateSearchRepository;
 import jabaclass.ai.domain.model.UserVector;
-import jabaclass.ai.domain.repository.CandidateSearchRepository;
 import lombok.RequiredArgsConstructor;
 
 // 추천 대상이 될 "클래스 목록"을 가져옴

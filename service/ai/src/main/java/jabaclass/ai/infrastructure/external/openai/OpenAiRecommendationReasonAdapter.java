@@ -12,6 +12,8 @@ import org.springframework.stereotype.Component;
 import jabaclass.ai.application.dto.CandidateClassDto;
 import jabaclass.ai.application.exception.AiProviderException;
 import jabaclass.ai.application.port.external.RecommendationReasonPort;
+import jabaclass.ai.infrastructure.external.openai.dto.response.GeneratedReason;
+import jabaclass.ai.infrastructure.external.openai.dto.response.GeneratedReasons;
 
 @Component
 public class OpenAiRecommendationReasonAdapter implements RecommendationReasonPort {
@@ -75,11 +77,5 @@ public class OpenAiRecommendationReasonAdapter implements RecommendationReasonPo
 			candidate.price(),
 			candidate.roadAddress()
 		);
-	}
-
-	private record GeneratedReasons(List<GeneratedReason> reasons) {
-	}
-
-	private record GeneratedReason(UUID productId, String reason) {
 	}
 }

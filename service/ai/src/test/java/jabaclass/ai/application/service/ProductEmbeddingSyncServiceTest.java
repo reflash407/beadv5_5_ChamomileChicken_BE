@@ -15,10 +15,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import jabaclass.ai.application.exception.AiProviderException;
 import jabaclass.ai.application.port.external.ProductEmbeddingPort;
+import jabaclass.ai.application.port.persistence.RecommendationCacheRepository;
 import jabaclass.ai.domain.model.ProductEmbedding;
 import jabaclass.ai.domain.model.ProductEmbeddingMetadata;
 import jabaclass.ai.domain.repository.ProductEmbeddingRepository;
-import jabaclass.ai.domain.repository.RecommendationCacheRepository;
 import jabaclass.ai.domain.repository.UserVectorCacheRepository;
 
 @ExtendWith(MockitoExtension.class)

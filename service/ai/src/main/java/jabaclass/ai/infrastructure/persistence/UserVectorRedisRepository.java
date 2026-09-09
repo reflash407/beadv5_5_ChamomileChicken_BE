@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jabaclass.ai.domain.model.UserVector;
 import jabaclass.ai.domain.model.UserVectorProfile;
 import jabaclass.ai.domain.repository.UserVectorCacheRepository;
+import jabaclass.ai.infrastructure.persistence.dto.CachedUserProfile;
 import lombok.RequiredArgsConstructor;
 
 @Repository
@@ -133,12 +134,5 @@ public class UserVectorRedisRepository implements UserVectorCacheRepository {
 
 	private String excludeKey(UUID userId) {
 		return EXCLUDE_KEY_FORMAT.formatted(userId);
-	}
-
-	private record CachedUserProfile(
-		float[] vector,
-		String lastUpdatedAt,
-		int version
-	) {
 	}
 }

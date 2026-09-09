@@ -11,22 +11,20 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jabaclass.ai.application.dto.CandidateClassDto;
+import jabaclass.ai.application.dto.RecommendationItemDto;
+import jabaclass.ai.application.dto.RecommendationResponseDto;
+import jabaclass.ai.application.dto.RecommendationStatus;
+import jabaclass.ai.application.port.persistence.CandidateSearchRepository;
+import jabaclass.ai.application.port.persistence.RecommendationCacheRepository;
 import jabaclass.ai.application.usecase.RecommendationUseCase;
 import jabaclass.ai.domain.model.UserPreferenceState;
 import jabaclass.ai.domain.model.UserVector;
-import jabaclass.ai.domain.repository.CandidateSearchRepository;
-import jabaclass.ai.domain.repository.RecommendationCacheRepository;
-import jabaclass.ai.presentation.dto.response.RecommendationItemDto;
-import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
-import jabaclass.ai.presentation.dto.response.RecommendationStatus;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * 메인 서비스
- */
 @Service
 @Slf4j
 public class RecommendationService implements RecommendationUseCase {
+
 	private static final int RECOMMENDATION_COUNT = 5;
 	private static final String DEFAULT_REASON = "사용자 취향과 유사한 클래스입니다.";
 

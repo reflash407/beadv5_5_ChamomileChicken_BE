@@ -22,12 +22,13 @@ import org.springframework.core.task.TaskRejectedException;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jabaclass.ai.application.dto.CandidateClassDto;
+import jabaclass.ai.application.dto.RecommendationItemDto;
+import jabaclass.ai.application.dto.RecommendationResponseDto;
+import jabaclass.ai.application.dto.RecommendationStatus;
+import jabaclass.ai.application.port.persistence.CandidateSearchRepository;
+import jabaclass.ai.application.port.persistence.RecommendationCacheRepository;
 import jabaclass.ai.domain.model.UserPreferenceState;
 import jabaclass.ai.domain.model.UserVector;
-import jabaclass.ai.domain.repository.CandidateSearchRepository;
-import jabaclass.ai.domain.repository.RecommendationCacheRepository;
-import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
-import jabaclass.ai.presentation.dto.response.RecommendationStatus;
 
 @ExtendWith(MockitoExtension.class)
 class RecommendationServiceTest {
@@ -122,7 +123,7 @@ class RecommendationServiceTest {
 	void snapshot_캐시가_있으면_그대로_반환한다() {
 		RecommendationResponseDto cached = new RecommendationResponseDto(
 			RecommendationStatus.COMPLETED,
-			List.of(new jabaclass.ai.presentation.dto.response.RecommendationItemDto(
+			List.of(new RecommendationItemDto(
 				PRODUCT_ID,
 				"향수 클래스",
 				"차분한 취향에 잘 맞는 클래스입니다."

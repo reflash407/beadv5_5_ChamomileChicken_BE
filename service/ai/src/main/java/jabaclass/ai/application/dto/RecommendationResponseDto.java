@@ -1,8 +1,7 @@
-package jabaclass.ai.presentation.dto.response;
+package jabaclass.ai.application.dto;
 
 import java.util.List;
 
-// 최종 출력 형태
 public record RecommendationResponseDto(
 	RecommendationStatus status,
 	List<RecommendationItemDto> recommendations

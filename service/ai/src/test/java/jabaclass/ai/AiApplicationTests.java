@@ -27,13 +27,13 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 import jabaclass.ai.application.dto.CandidateClassDto;
+import jabaclass.ai.application.dto.RecommendationItemDto;
+import jabaclass.ai.application.dto.RecommendationResponseDto;
+import jabaclass.ai.application.dto.RecommendationStatus;
 import jabaclass.ai.application.port.external.ProductEmbeddingPort;
+import jabaclass.ai.application.port.persistence.RecommendationCacheRepository;
 import jabaclass.ai.application.service.RecommendationReasonAsyncService;
 import jabaclass.ai.domain.model.ProductEmbedding;
-import jabaclass.ai.domain.repository.RecommendationCacheRepository;
-import jabaclass.ai.presentation.dto.response.RecommendationItemDto;
-import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
-import jabaclass.ai.presentation.dto.response.RecommendationStatus;
 
 @SpringBootTest
 @ActiveProfiles("test")

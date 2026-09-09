@@ -14,10 +14,9 @@ import org.springframework.stereotype.Repository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import jabaclass.ai.domain.repository.RecommendationCacheRepository;
-import jabaclass.ai.presentation.dto.response.RecommendationItemDto;
-import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
-import jabaclass.ai.presentation.dto.response.RecommendationStatus;
+import jabaclass.ai.application.dto.RecommendationResponseDto;
+import jabaclass.ai.application.port.persistence.RecommendationCacheRepository;
+import jabaclass.ai.infrastructure.persistence.dto.CachedRecommendation;
 import lombok.RequiredArgsConstructor;
 
 @Repository
@@ -126,12 +125,5 @@ public class RecommendationRedisRepository implements RecommendationCacheReposit
 		} catch (JsonProcessingException e) {
 			throw new IllegalStateException("추천 캐시 직렬화 실패", e);
 		}
-	}
-
-	private record CachedRecommendation(
-		RecommendationStatus status,
-		List<RecommendationItemDto> recommendations,
-		UUID generationId
-	) {
 	}
 }

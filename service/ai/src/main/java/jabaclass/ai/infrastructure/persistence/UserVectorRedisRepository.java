@@ -35,12 +35,6 @@ public class UserVectorRedisRepository implements UserVectorCacheRepository {
 	private final ObjectMapper objectMapper;
 
 	@Override
-	public UserVector get(UUID userId) {
-		UserVectorProfile profile = getProfile(userId);
-		return profile == null ? null : profile.userVector();
-	}
-
-	@Override
 	public UserVectorProfile getProfile(UUID userId) {
 		String value = redisTemplate.opsForValue().get(profileKey(userId));
 		if (value == null) {
@@ -57,11 +51,6 @@ public class UserVectorRedisRepository implements UserVectorCacheRepository {
 		} catch (JsonProcessingException e) {
 			throw new IllegalStateException("user profile 역직렬화 실패", e);
 		}
-	}
-
-	@Override
-	public void save(UUID userId, UserVector userVector) {
-		saveProfile(userId, new UserVectorProfile(userVector, LocalDateTime.now(), 1));
 	}
 
 	@Override
@@ -113,11 +102,6 @@ public class UserVectorRedisRepository implements UserVectorCacheRepository {
 		String key = excludeKey(userId);
 		redisTemplate.opsForSet().add(key, productId.toString());
 		redisTemplate.expire(key, TTL);
-	}
-
-	@Override
-	public void delete(UUID userId) {
-		redisTemplate.delete(profileKey(userId));
 	}
 
 	@Override

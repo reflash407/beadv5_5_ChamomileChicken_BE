@@ -76,10 +76,6 @@ public class UserVectorService {
 		);
 	}
 
-	public UserVector generate(UUID userId) {
-		return generateFromActivities(sortActivities(userActivityRepository.findByUserId(userId)));
-	}
-
 	private UserPreferenceState rebuildState(UUID userId) {
 		List<UserActivity> activities = sortActivities(userActivityRepository.findByUserId(userId));
 		UserVector userVector = generateFromActivities(activities);

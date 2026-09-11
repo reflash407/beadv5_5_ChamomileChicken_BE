@@ -14,11 +14,6 @@ public class PayoutCandidateItemReader extends JdbcCursorItemReader<UUID> {
 		JOIN settlement_payout_destinations d ON d.seller_id = s.seller_id AND d.enabled
 		LEFT JOIN settlement_offset_results o ON o.settlement_id = s.id
 		WHERE s.settlement_month = ? AND s.status = 'CREATED'
-			AND NOT EXISTS (
-				SELECT 1 FROM settlements debt WHERE debt.seller_id = s.seller_id
-				AND debt.settlement_month < s.settlement_month AND debt.settlement_amount < 0
-				AND debt.status = 'CREATED'
-			)
 			AND COALESCE(o.payout_amount, s.settlement_amount) > 0
 		ORDER BY s.seller_id
 		""";

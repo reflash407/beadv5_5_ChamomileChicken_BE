@@ -50,13 +50,14 @@ public class PayoutJobConfig {
 
 	@Bean
 	public Job settlementTossPayoutJob(
-		JobRepository repository, Step tossPayoutDispatchStep,
+		JobRepository repository, Step settlementOffsetStep, Step tossPayoutDispatchStep,
 		SettlementJobExecutionListener listener
 	) {
 		return new JobBuilder(DISPATCH_JOB, repository)
 			.validator(new SettlementAggregationJobParametersValidator())
 			.listener(listener)
-			.start(tossPayoutDispatchStep)
+			.start(settlementOffsetStep)
+			.next(tossPayoutDispatchStep)
 			.build();
 	}
 

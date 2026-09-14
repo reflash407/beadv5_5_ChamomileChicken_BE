@@ -61,6 +61,18 @@ public class PayoutJobConfig {
 			.build();
 	}
 
+	@Bean
+	public Job settlementTossPayoutParallelJob(
+		JobRepository repository, Step settlementOffsetStep, Step tossPayoutParallelDispatchStep,
+		SettlementJobExecutionListener listener
+	) {
+		return new JobBuilder(PARALLEL_DISPATCH_JOB, repository)
+			.validator(new SettlementAggregationJobParametersValidator())
+			.listener(listener)
+			.start(settlementOffsetStep)
+			.next(tossPayoutParallelDispatchStep)
+			.build();
+	}
 
 	@Bean
 	public Job settlementTossPayoutRecoveryJob(
@@ -72,52 +84,6 @@ public class PayoutJobConfig {
 			.build();
 	}
 
-
-
-	@Bean
-	public ThreadPoolTaskExecutor tossPayoutProcessorExecutor(
-		@Value("${settlement.batch.payout.parallelism:4}") int parallelism,
-		@Value("${settlement.batch.payout.max-parallelism:" + PayoutPolicy.DEFAULT_MAX_PARALLELISM + "}")
-		int maxParallelism
-	) {
-		if (parallelism < 2 || parallelism > maxParallelism) {
-			throw new BusinessException(PayoutErrorCode.PAYOUT_CONFIGURATION_INVALID);
-		}
-		ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-		executor.setThreadNamePrefix("payout-processor-");
-		executor.setCorePoolSize(parallelism);
-		executor.setMaxPoolSize(parallelism);
-		executor.setQueueCapacity(parallelism);
-		executor.setWaitForTasksToCompleteOnShutdown(true);
-		return executor;
-	}
-
-	private ChunkOrientedStepBuilder<UUID, DispatchResult> dispatchStep(
-		String name, int chunkSize, JobRepository repository, PlatformTransactionManager manager,
-		PayoutDispatchItemReader reader, PayoutDispatchService dispatch, PayoutDispatchItemWriter writer
-	) {
-		// Each item is one provider request with up to 100 payouts.
-		return new StepBuilder(name, repository)
-			.<UUID, DispatchResult>chunk(chunkSize)
-			.transactionManager(manager)
-			.transactionAttribute(new DefaultTransactionAttribute(TransactionDefinition.PROPAGATION_NOT_SUPPORTED))
-			.reader(reader)
-			.processor(dispatch::submitBatch)
-			.writer(writer);
-	}
-
-	@Bean
-	public Step tossPayoutRecoveryStep(
-		JobRepository repository, PlatformTransactionManager manager, PayoutConfirmationService confirmation,
-		PayoutWebhookWorker webhook
-	) {
-		return step("tossPayoutRecoveryStep", repository, manager, (contribution, chunkContext) -> {
-			webhook.process();
-			confirmation.recover();
-			confirmation.confirm();
-			return RepeatStatus.FINISHED;
-		});
-	}
 
 
 

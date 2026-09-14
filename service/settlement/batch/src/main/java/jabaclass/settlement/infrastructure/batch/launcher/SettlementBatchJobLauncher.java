@@ -85,6 +85,8 @@ public class SettlementBatchJobLauncher {
 				SettlementRedisAggregationJobConfig.JOB_NAME, SettlementBatchErrorCode.SETTLEMENT_AGGREGATE_FAILED);
 			case "transfer" -> new RequestedJob(
 				PayoutJobConfig.DISPATCH_JOB, SettlementBatchErrorCode.SETTLEMENT_TRANSFER_FAILED);
+			case "transfer-parallel" -> new RequestedJob(
+				PayoutJobConfig.PARALLEL_DISPATCH_JOB, SettlementBatchErrorCode.SETTLEMENT_TRANSFER_FAILED);
 			case "transfer-reconcile" -> new RequestedJob(
 				PayoutJobConfig.RECOVERY_JOB, SettlementBatchErrorCode.SETTLEMENT_TRANSFER_FAILED);
 			default -> throw new BusinessException(SettlementBatchErrorCode.SETTLEMENT_BATCH_PARAMETER_INVALID);

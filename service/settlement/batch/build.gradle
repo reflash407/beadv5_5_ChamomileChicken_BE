@@ -20,3 +20,12 @@ dependencies {
 tasks.named('bootJar') {
     archiveFileName = 'settlement-batch.jar'
 }
+
+def tossPayoutMockProject = project(':service:toss-payout-mock')
+
+tasks.named('test') {
+    dependsOn ':service:toss-payout-mock:bootJar'
+    doFirst {
+        systemProperty 'toss.payout.mock.jar', tossPayoutMockProject.tasks.named('bootJar').get().archiveFile.get().asFile.absolutePath
+    }
+}

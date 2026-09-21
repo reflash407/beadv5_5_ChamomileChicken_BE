@@ -24,6 +24,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.interceptor.DefaultTransactionAttribute;
 
 import jabaclass.settlement.application.port.external.PayoutPort;
+import jabaclass.settlement.application.service.payout.PayoutAuditService;
 import jabaclass.settlement.application.service.payout.PayoutConfirmationService;
 import jabaclass.settlement.application.service.payout.PayoutDispatchService;
 import jabaclass.settlement.application.service.payout.PayoutDispatchService.DispatchResult;
@@ -84,6 +85,15 @@ public class PayoutJobConfig {
 			.build();
 	}
 
+	@Bean
+	public Job settlementTossPayoutAuditJob(
+		JobRepository repository, Step tossPayoutAuditStep, SettlementJobExecutionListener listener
+	) {
+		return new JobBuilder(AUDIT_JOB, repository)
+			.listener(listener)
+			.start(tossPayoutAuditStep)
+			.build();
+	}
 
 	@Bean
 	@Profile("!dev | !payout-benchmark-prepare")
@@ -150,6 +160,13 @@ public class PayoutJobConfig {
 		});
 	}
 
+	@Bean
+	public Step tossPayoutAuditStep(
+		JobRepository repository, PlatformTransactionManager manager,
+		@Qualifier("tossPayoutAuditTasklet") Tasklet task
+	) {
+		return step("tossPayoutAuditStep", repository, manager, task);
+	}
 
 	@Bean
 	@StepScope
@@ -168,6 +185,16 @@ public class PayoutJobConfig {
 		return new PayoutDispatchItemWriter(dispatch, reader);
 	}
 
+	@Bean
+	@StepScope
+	public Tasklet tossPayoutAuditTasklet(
+		PayoutAuditService audit, @Value("#{jobParameters['settlementMonth']}") String month
+	) {
+		return (contribution, chunkContext) -> {
+			audit.audit(month);
+			return RepeatStatus.FINISHED;
+		};
+	}
 
 	private Step step(String name, JobRepository repository, PlatformTransactionManager manager, Tasklet task) {
 		return new StepBuilder(name, repository).tasklet(task, manager)

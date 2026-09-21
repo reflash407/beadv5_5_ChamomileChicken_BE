@@ -89,6 +89,8 @@ public class SettlementBatchJobLauncher {
 				PayoutJobConfig.PARALLEL_DISPATCH_JOB, SettlementBatchErrorCode.SETTLEMENT_TRANSFER_FAILED);
 			case "transfer-reconcile" -> new RequestedJob(
 				PayoutJobConfig.RECOVERY_JOB, SettlementBatchErrorCode.SETTLEMENT_TRANSFER_FAILED);
+			case "transfer-audit" -> new RequestedJob(
+				PayoutJobConfig.AUDIT_JOB, SettlementBatchErrorCode.SETTLEMENT_TRANSFER_FAILED);
 			default -> throw new BusinessException(SettlementBatchErrorCode.SETTLEMENT_BATCH_PARAMETER_INVALID);
 		};
 		if (requested.isCalculation()) {

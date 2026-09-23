@@ -99,7 +99,7 @@ admin-service
     -> settlement.events
       -> SettlementEventsConsumer
         -> SellerPromotionEventHandler
-          -> NewSellerPromotionService
+          -> SellerPromotionPolicyService
             -> NEW_SELLER 프로모션 조회
             -> seller_promotions 저장
 ```

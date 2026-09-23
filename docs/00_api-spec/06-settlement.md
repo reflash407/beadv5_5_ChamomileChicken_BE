@@ -37,9 +37,6 @@
     "sellerId": "8d6c6d4f-5cb8-45b3-a0e7-24b4d227d111",
     "settlementMonth": "2026-03",
     "originalAmount": 150000,
-    "sellerGradeCode": "BASIC",
-    "sellerGradePolicyId": "3cb8a7a4-b48e-4e60-b4c0-7b13c54f1111",
-    "gradeBaseAmount": 420000,
     "feeAmount": 12000,
     "feeRate": 0.08,
     "settlementAmount": 138000,
@@ -71,9 +68,6 @@
     "sellerId": "8d6c6d4f-5cb8-45b3-a0e7-24b4d227d111",
     "settlementMonth": "2026-03",
     "originalAmount": 150000,
-    "sellerGradeCode": "BASIC",
-    "sellerGradePolicyId": "3cb8a7a4-b48e-4e60-b4c0-7b13c54f1111",
-    "gradeBaseAmount": 420000,
     "feeAmount": 12000,
     "feeRate": 0.08,
     "settlementAmount": 138000,
@@ -102,9 +96,6 @@
   "sellerId": "8d6c6d4f-5cb8-45b3-a0e7-24b4d227d111",
   "settlementMonth": "2026-03",
   "originalAmount": 150000,
-  "sellerGradeCode": "BASIC",
-  "sellerGradePolicyId": "3cb8a7a4-b48e-4e60-b4c0-7b13c54f1111",
-  "gradeBaseAmount": 420000,
   "feeAmount": 12000,
   "feeRate": 0.08,
   "settlementAmount": 138000,
@@ -147,9 +138,6 @@
       "sellerId": "8d6c6d4f-5cb8-45b3-a0e7-24b4d227d111",
       "settlementMonth": "2026-03",
       "originalAmount": 150000,
-      "sellerGradeCode": "BASIC",
-      "sellerGradePolicyId": "3cb8a7a4-b48e-4e60-b4c0-7b13c54f1111",
-      "gradeBaseAmount": 420000,
       "feeAmount": 12000,
       "feeRate": 0.08,
       "settlementAmount": 138000,
@@ -198,9 +186,6 @@
     "sellerId": "8d6c6d4f-5cb8-45b3-a0e7-24b4d227d111",
     "settlementMonth": "2026-03",
     "originalAmount": 150000,
-    "sellerGradeCode": "BASIC",
-    "sellerGradePolicyId": "3cb8a7a4-b48e-4e60-b4c0-7b13c54f1111",
-    "gradeBaseAmount": 420000,
     "feeAmount": 12000,
     "feeRate": 0.08,
     "settlementAmount": 138000,
@@ -331,9 +316,6 @@
 | 필드 | 설명 |
 |------|------|
 | `originalAmount` | 월 정산에 포함된 원 정산 기준 금액 합계 |
-| `sellerGradeCode` | 해당 월 정산 생성 시점에 적용된 판매자 등급 |
-| `sellerGradePolicyId` | 적용된 판매자 등급 정책 ID |
-| `gradeBaseAmount` | 등급 판단에 사용된 기준 판매 금액 |
 | `feeAmount` | 수수료 합계 |
 | `feeRate` | 월 정산 결과에 기록된 대표 수수료율 |
 | `settlementAmount` | 실제 판매자 정산 금액 |

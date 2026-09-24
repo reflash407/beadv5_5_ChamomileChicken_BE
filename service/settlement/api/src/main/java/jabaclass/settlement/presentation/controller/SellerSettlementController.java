@@ -1,5 +1,6 @@
 package jabaclass.settlement.presentation.controller;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import jabaclass.settlement.application.usecase.SettlementUseCase;
 import jabaclass.settlement.common.auth.CurrentUser;
+import jabaclass.settlement.presentation.dto.response.SellerFeeStatementResponse;
 import jabaclass.settlement.presentation.dto.response.SellerSettlementDetailPageResponse;
 import jabaclass.settlement.presentation.dto.response.SellerSettlementPageResponse;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +23,15 @@ import lombok.RequiredArgsConstructor;
 public class SellerSettlementController implements SellerSettlementApi {
 
 	private final SettlementUseCase settlementUseCase;
+
+	@GetMapping("/{settlementId}/fees")
+	@Override
+	public ResponseEntity<List<SellerFeeStatementResponse>> getMyFeeStatements(
+		@CurrentUser UUID sellerId,
+		@PathVariable UUID settlementId
+	) {
+		return ResponseEntity.ok(settlementUseCase.getSellerFeeStatements(sellerId, settlementId));
+	}
 
 	@GetMapping
 	@Override

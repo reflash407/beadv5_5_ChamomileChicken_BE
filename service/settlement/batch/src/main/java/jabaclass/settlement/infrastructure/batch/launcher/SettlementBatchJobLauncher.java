@@ -23,8 +23,11 @@ import org.springframework.stereotype.Component;
 
 import jabaclass.settlement.common.error.BusinessException;
 import jabaclass.settlement.common.error.ErrorCode;
+import jabaclass.settlement.application.dto.calculation.SettlementCalculationRunPlan;
+import jabaclass.settlement.application.dto.calculation.SettlementCalculationRunPlan.Kind;
 import jabaclass.settlement.application.exception.SettlementBatchErrorCode;
-import jabaclass.settlement.infrastructure.batch.config.SettlementCalculateJobConfig;
+import jabaclass.settlement.application.service.calculation.SettlementCalculationRunService;
+import jabaclass.settlement.infrastructure.batch.config.SettlementTimeBasedCalculationJobConfig;
 import jabaclass.settlement.infrastructure.batch.config.SettlementRedisAggregationJobConfig;
 import jabaclass.settlement.infrastructure.batch.config.PayoutJobConfig;
 import jabaclass.settlement.infrastructure.batch.lock.SettlementBatchLockManager;
@@ -49,8 +52,9 @@ public class SettlementBatchJobLauncher {
 	private final Map<String, Job> jobs;
 	private final SettlementBatchLockManager settlementBatchLockManager;
 	private final SettlementCalculationRunLock calculationRunLock;
+	private final SettlementCalculationRunService calculationRuns;
 
-	@Value("${settlement.batch.calculate.job-name:" + SettlementCalculateJobConfig.JOB_NAME + "}")
+	@Value("${settlement.batch.calculate.job-name:" + SettlementTimeBasedCalculationJobConfig.DAILY_JOB + "}")
 	private String calculationJobName;
 
 	public JobExecution startRequestedJob(String jobName, String month, UUID runId) {
@@ -78,7 +82,12 @@ public class SettlementBatchJobLauncher {
 
 		RequestedJob requested = switch (jobName) {
 			case "calculate" -> new RequestedJob(
-				calculationJobName, SettlementBatchErrorCode.SETTLEMENT_CALCULATE_FAILED, true);
+				calculationJobName, SettlementBatchErrorCode.SETTLEMENT_CALCULATE_FAILED, true,
+				SettlementTimeBasedCalculationJobConfig.DAILY_JOB.equals(calculationJobName) ? Kind.DAILY : null);
+			case "recalculate" -> new RequestedJob(SettlementTimeBasedCalculationJobConfig.RECALCULATE_JOB,
+				SettlementBatchErrorCode.SETTLEMENT_CALCULATE_FAILED, true, Kind.RECALCULATE);
+			case "adjust" -> new RequestedJob(SettlementTimeBasedCalculationJobConfig.ADJUSTMENT_JOB,
+				SettlementBatchErrorCode.SETTLEMENT_CALCULATE_FAILED, true, Kind.ADJUSTMENT);
 			case "aggregate" -> new RequestedJob(
 				AGGREGATION_JOB, SettlementBatchErrorCode.SETTLEMENT_AGGREGATE_FAILED);
 			case "aggregate-redis" -> new RequestedJob(
@@ -123,6 +132,9 @@ public class SettlementBatchJobLauncher {
 					SettlementBatchErrorCode.SETTLEMENT_BATCH_ALREADY_RUNNING);
 			}
 
+			if (requested.kind() == null && !reconcileOnly) {
+				calculationRuns.requireCompletedRuns(settlementMonth);
+			}
 			Instant requestedAt = Instant.now();
 			JobParametersBuilder parameterBuilder =
 				new JobParametersBuilder()
@@ -132,7 +144,13 @@ public class SettlementBatchJobLauncher {
 			if (acquired) {
 				parameterBuilder.addString(LOCK_KEY_PARAMETER_NAME, lockKey, false);
 			}
-			if (requested.isCalculation()) {
+			if (requested.kind() != null) {
+				SettlementCalculationRunPlan plan = planRun(requested.kind(), settlementMonth, runId, options, requestedAt);
+				parameterBuilder
+					.addString("attemptId", UUID.randomUUID().toString())
+					.addString(SettlementCalculationWindow.BUSINESS_DATE_PARAMETER, plan.businessDate().toString(), false)
+					.addString(SettlementCalculationWindow.INPUT_CUTOFF_PARAMETER, plan.inputCutoffAt().toString(), false);
+			} else if (requested.isCalculation()) {
 				JobExecution previous = jobRepository.getLastJobExecution(jobName, parameterBuilder.toJobParameters());
 				if (previous != null) {
 					requireOriginalWindow(previous.getJobParameters(), options.businessDate(), options.inputCutoffAt());
@@ -178,6 +196,25 @@ public class SettlementBatchJobLauncher {
 		}
 	}
 
+	private SettlementCalculationRunPlan planRun(
+		Kind kind, String month, UUID runId, Options options, Instant requestedAt
+	) {
+		SettlementCalculationWindow window = SettlementCalculationWindow.resolve(
+			month, options.businessDate(), options.inputCutoffAt(), requestedAt);
+		Instant from = present(options.createdFrom()) ? OffsetDateTime.parse(options.createdFrom()).toInstant() : null;
+		UUID source = present(options.sourceRunId()) ? UUID.fromString(options.sourceRunId()) : null;
+		String reason = present(options.reason()) ? options.reason().strip() : null;
+		if (reason != null && reason.length() > 500) {
+			throw new BusinessException(SettlementBatchErrorCode.SETTLEMENT_BATCH_PARAMETER_INVALID, "사유는 500자 이하여야 합니다.");
+		}
+		return calculationRuns.begin(new SettlementCalculationRunService.Request(
+			runId, kind, month, window, present(options.businessDate()), present(options.inputCutoffAt()), from, source, reason));
+	}
+
+	private boolean present(String value) {
+		return value != null && !value.isBlank();
+	}
+
 	private void requireOriginalWindow(JobParameters original, String businessDate, String inputCutoffAt) {
 		boolean dateChanged = businessDate != null && !businessDate.isBlank()
 			&& !businessDate.equals(original.getString(SettlementCalculationWindow.BUSINESS_DATE_PARAMETER));
@@ -203,10 +240,10 @@ public class SettlementBatchJobLauncher {
 	public record Options(String businessDate, String inputCutoffAt, String createdFrom, String sourceRunId, String reason) {
 	}
 
-	private record RequestedJob(String name, ErrorCode failureErrorCode, boolean isCalculation) {
+	private record RequestedJob(String name, ErrorCode failureErrorCode, boolean isCalculation, Kind kind) {
 
 		RequestedJob(String name, ErrorCode failureErrorCode) {
-			this(name, failureErrorCode, false);
+			this(name, failureErrorCode, false, null);
 		}
 	}
 }

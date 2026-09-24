@@ -8,7 +8,7 @@
 |--------|------|-----------|
 | `SettlementTarget` | 결제/환불 원천 이벤트에서 적재된 정산 대상 데이터 | `sourceEventId`, `sellerId`, `orderId`, `productId`, `paymentId`, `refundId`, `settlementMonth`, `settlementBaseAmount`, `targetType`, `occurredAt`, `calculationStatus` |
 | `SettlementTargetCalculation` | 정산 대상 1건을 월 정산 집계용으로 정규화한 계산 결과 | `settlementTargetId`, `settlementBaseAmount`, `appliedPromotionId`, `appliedPromotionType`, `appliedFeeRate`, `originalPaymentTargetCalculationId` |
-| `Settlement` | 판매자별 월 정산 결과 스냅샷 | `sellerId`, `settlementMonth`, `sellerGradeCode`, `sellerGradePolicyId`, `gradeBaseAmount`, `feeAmount`, `feeRate`, `settlementAmount`, `status` |
+| `Settlement` | 판매자별 월 정산 결과 스냅샷 | `sellerId`, `settlementMonth`, `feeAmount`, `feeRate`, `settlementAmount`, `status` |
 | `SettlementTransfer` | 송금 요청과 결과 이력 | `settlementId`, `transferStatus`, `bankCode`, `accountNumberMasked`, `amount`, `requestedAt`, `completedAt`, `failReason` |
 | `SettlementBatchLock` | 같은 정산월 배치 동시 실행 방지용 DB 락 | `lockKey`, `jobName`, `settlementMonth`, `expiresAt` |
 | `SellerGradePolicy` | 최근 3개월 판매금액 구간별 등급/수수료 정책 | `gradeCode`, `minSalesAmount`, `maxSalesAmount`, `feeRate`, `version`, `active` |
@@ -60,8 +60,7 @@ Kafka 이벤트를 통해 적재되는 원천 정산 대상이다.
 - `sellerId + settlementMonth` 조합이 월 정산 생성 기준이다.
 - `sellerId + settlementMonth` 조합은 유니크 제약으로 보호한다.
 - `originalAmount`는 월 정산에 포함된 기준 금액 합계다.
-- `gradeBaseAmount`는 최근 3개월 판매금액 기준이다.
-- `sellerGradeCode`, `sellerGradePolicyId`, `feeRate`는 정산 생성 시점의 정책 스냅샷이다.
+- `feeRate`는 합계에서 구한 실효 수수료율이며 거래에 적용된 정책 정보는 계산 내역에 기록한다.
 - 정산 금액이 0 이하이면 송금하지 않고 `HOLD` 상태가 된다.
 
 ### `SettlementTransfer`
@@ -85,7 +84,7 @@ Kafka 이벤트를 통해 적재되는 원천 정산 대상이다.
 
 ## 등급과 프로모션
 
-`SellerGradePolicy`는 최근 3개월 판매금액 기준 등급/수수료 정책이다. seller grade 계산과 월 정산 생성 시 active 정책을 한 번 조회하고 메모리에서 판매자별 기준 금액에 맞는 정책을 찾는다.
+`SellerGradePolicy`는 최근 3개월 판매금액 기준 등급/수수료 정책이다. Job 1은 거래 발생월의 판매자 등급이 가리키는 정책을 사용해 기본 수수료율을 결정한다.
 
 `SellerPromotion`과 `SettlementPromotion`은 건별 정산 계산 시 적용 수수료율을 판단하는 데 사용된다. 적용된 프로모션 정보는 `SettlementTargetCalculation`에 스냅샷으로 남는다.
 

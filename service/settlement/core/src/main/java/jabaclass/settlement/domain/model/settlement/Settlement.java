@@ -2,7 +2,11 @@ package jabaclass.settlement.domain.model.settlement;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import jabaclass.settlement.common.error.BusinessException;
 import jabaclass.settlement.common.error.SettlementErrorCode;
@@ -53,6 +57,10 @@ public class Settlement extends BaseEntity {
 
 	@Column(nullable = false)
 	private long calculationCount;
+
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "fee_statement_lines")
+	private List<SettlementFeeLine> feeStatementLines;
 
 	public void snapshotCount(long count) {
 		calculationCount = count;

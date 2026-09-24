@@ -21,6 +21,7 @@ public class SettlementFeeStatementJdbcRepository implements SettlementFeeStatem
 	private static final int MAX_INSERT_ROWS = 1_000;
 
 	private final NamedParameterJdbcTemplate jdbc;
+	private final SettlementJsonFeeStatements documents;
 
 	@Override
 	public void insert(List<? extends SettlementAggregationTotals> totals) {
@@ -56,8 +57,8 @@ public class SettlementFeeStatementJdbcRepository implements SettlementFeeStatem
 				SELECT c.settlement_id, coalesce(cast(c.applied_fee_rate * 1000000 as bigint), -1) AS rate_micros,
 					sum(c.settlement_base_amount) AS base_amount, sum(c.fee_amount) AS fee_amount,
 					count(*) AS transaction_count
-				FROM settlement_target_calculations c
-				WHERE c.id IN (:calculationIds)
+				FROM settlement_target_calculations c JOIN settlements s ON s.id = c.settlement_id
+				WHERE c.id IN (:calculationIds) AND s.fee_statement_lines IS NULL
 				GROUP BY c.settlement_id, c.applied_fee_rate
 			) AS added
 			ON current_line.settlement_id = added.settlement_id AND current_line.rate_micros = added.rate_micros
@@ -69,6 +70,7 @@ public class SettlementFeeStatementJdbcRepository implements SettlementFeeStatem
 				(settlement_id, rate_micros, base_amount, fee_amount, transaction_count)
 				VALUES (added.settlement_id, added.rate_micros, added.base_amount, added.fee_amount, added.transaction_count)
 			""", Map.of("calculationIds", calculationIds));
+		documents.addFromCalculations(calculationIds);
 	}
 
 	private static Object[] values(UUID settlementId, SettlementFeeLine line) {

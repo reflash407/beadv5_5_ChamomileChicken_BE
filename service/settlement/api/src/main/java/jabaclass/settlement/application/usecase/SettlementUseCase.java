@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import jabaclass.settlement.domain.model.settlement.Settlement;
+import jabaclass.settlement.presentation.dto.response.SellerFeeStatementResponse;
 import jabaclass.settlement.presentation.dto.response.SellerSettlementDetailPageResponse;
 import jabaclass.settlement.presentation.dto.response.SellerSettlementPageResponse;
 
@@ -11,6 +12,8 @@ public interface SettlementUseCase {
 	List<Settlement> getSettlementsByMonth(String settlementMonth);
 
 	List<Settlement> getReadySettlementsByMonth(String settlementMonth);
+
+	List<SellerFeeStatementResponse> getSellerFeeStatements(UUID sellerId, UUID settlementId);
 
 	Settlement getSettlement(UUID settlementId);
 

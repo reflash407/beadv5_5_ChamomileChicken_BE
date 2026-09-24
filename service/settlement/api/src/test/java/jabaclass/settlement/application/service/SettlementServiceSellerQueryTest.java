@@ -25,9 +25,12 @@ import org.springframework.test.util.ReflectionTestUtils;
 import jabaclass.settlement.common.error.BusinessException;
 import jabaclass.settlement.common.error.SettlementErrorCode;
 import jabaclass.settlement.domain.model.settlement.Settlement;
+import jabaclass.settlement.domain.model.settlement.SettlementFeeLine;
+import jabaclass.settlement.domain.model.settlement.SettlementFeeStatement;
 import jabaclass.settlement.domain.model.settlement.SettlementStatus;
 import jabaclass.settlement.domain.model.settlement.SettlementTarget;
 import jabaclass.settlement.domain.model.settlement.SettlementTargetCalculation;
+import jabaclass.settlement.domain.repository.SellerFeeStatementQuery;
 import jabaclass.settlement.domain.repository.SettlementRepository;
 import jabaclass.settlement.domain.repository.SettlementTargetCalculationRepository;
 import jabaclass.settlement.domain.repository.SettlementTargetRepository;
@@ -47,6 +50,9 @@ class SettlementServiceSellerQueryTest {
 
 	@Mock
 	private SettlementTargetRepository settlementTargetRepository;
+
+	@Mock
+	private SellerFeeStatementQuery feeStatements;
 
 	@InjectMocks
 	private SettlementService settlementService;
@@ -139,6 +145,48 @@ class SettlementServiceSellerQueryTest {
 			0,
 			20
 		))
+			.isInstanceOf(BusinessException.class)
+			.hasMessage(SettlementErrorCode.SETTLEMENT_NOT_FOUND.getMessage());
+	}
+
+	@Test
+	void 수수료_명세는_정산_소유자가_적용받은_요율로_조회한다() {
+		UUID sellerId = UUID.randomUUID();
+		UUID id = UUID.randomUUID();
+		SettlementFeeStatement line = new SettlementFeeStatement();
+		ReflectionTestUtils.setField(line, "rateMicros", 40000L);
+		ReflectionTestUtils.setField(line, "feeAmount", new BigDecimal("480"));
+		given(settlementRepository.findById(id)).willReturn(Optional.of(settlement(sellerId, "2026-03")));
+		given(feeStatements.findBySettlementIdOrderByRateMicros(id)).willReturn(List.of(line));
+
+		assertThat(settlementService.getSellerFeeStatements(sellerId, id)).singleElement().satisfies(result -> {
+			assertThat(result.appliedFeeRate()).isEqualByComparingTo("0.04");
+			assertThat(result.feeAmount()).isEqualByComparingTo("480");
+		});
+		assertThatThrownBy(() -> settlementService.getSellerFeeStatements(UUID.randomUUID(), id))
+			.isInstanceOf(BusinessException.class)
+			.hasMessage(SettlementErrorCode.SETTLEMENT_NOT_FOUND.getMessage());
+	}
+
+	@Test
+	void 저장된_JSON_명세도_같은_응답으로_조회한다() {
+		UUID sellerId = UUID.randomUUID();
+		UUID id = UUID.randomUUID();
+		Settlement stored = settlement(sellerId, "2026-03");
+		ReflectionTestUtils.setField(stored, "feeStatementLines", List.of(
+			new SettlementFeeLine(60_000, new BigDecimal("-50.00"), new BigDecimal("-3.00"), 1),
+			new SettlementFeeLine(40_000, new BigDecimal("100.25"), new BigDecimal("4.01"), 1)
+		));
+		given(settlementRepository.findById(id)).willReturn(Optional.of(stored));
+
+		assertThat(settlementService.getSellerFeeStatements(sellerId, id)).satisfiesExactly(first -> {
+			assertThat(first.appliedFeeRate()).isEqualByComparingTo("0.04");
+			assertThat(first.feeAmount()).isEqualByComparingTo("4.01");
+		}, second -> {
+			assertThat(second.appliedFeeRate()).isEqualByComparingTo("0.06");
+			assertThat(second.feeAmount()).isEqualByComparingTo("-3.00");
+		});
+		assertThatThrownBy(() -> settlementService.getSellerFeeStatements(UUID.randomUUID(), id))
 			.isInstanceOf(BusinessException.class)
 			.hasMessage(SettlementErrorCode.SETTLEMENT_NOT_FOUND.getMessage());
 	}

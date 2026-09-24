@@ -1,5 +1,6 @@
 package jabaclass.settlement.presentation.controller;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.ResponseEntity;
@@ -13,15 +14,22 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jabaclass.settlement.application.exception.CommonErrorCode;
-import jabaclass.settlement.common.error.SettlementErrorCode;
 import jabaclass.settlement.common.auth.CurrentUser;
+import jabaclass.settlement.common.error.SettlementErrorCode;
 import jabaclass.settlement.presentation.apidocs.ApiErrorSpec;
 import jabaclass.settlement.presentation.apidocs.ApiErrorSpecs;
+import jabaclass.settlement.presentation.dto.response.SellerFeeStatementResponse;
 import jabaclass.settlement.presentation.dto.response.SellerSettlementDetailPageResponse;
 import jabaclass.settlement.presentation.dto.response.SellerSettlementPageResponse;
 
 @Tag(name = "Seller Settlement", description = "판매자 정산 조회 API")
 public interface SellerSettlementApi {
+
+	@Operation(summary = "월 정산 적용 요율별 수수료 명세 조회")
+	ResponseEntity<List<SellerFeeStatementResponse>> getMyFeeStatements(
+		@CurrentUser UUID sellerId,
+		@PathVariable UUID settlementId
+	);
 
 	@Operation(
 		summary = "판매자 정산 목록 페이지 조회",

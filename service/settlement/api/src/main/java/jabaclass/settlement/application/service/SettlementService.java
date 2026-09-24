@@ -1,5 +1,6 @@
 package jabaclass.settlement.application.service;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -13,16 +14,19 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import jabaclass.settlement.application.usecase.SettlementUseCase;
 import jabaclass.settlement.common.error.BusinessException;
 import jabaclass.settlement.common.error.SettlementErrorCode;
-import jabaclass.settlement.application.usecase.SettlementUseCase;
 import jabaclass.settlement.domain.model.settlement.Settlement;
+import jabaclass.settlement.domain.model.settlement.SettlementFeeLine;
 import jabaclass.settlement.domain.model.settlement.SettlementStatus;
 import jabaclass.settlement.domain.model.settlement.SettlementTarget;
 import jabaclass.settlement.domain.model.settlement.SettlementTargetCalculation;
+import jabaclass.settlement.domain.repository.SellerFeeStatementQuery;
 import jabaclass.settlement.domain.repository.SettlementRepository;
 import jabaclass.settlement.domain.repository.SettlementTargetCalculationRepository;
 import jabaclass.settlement.domain.repository.SettlementTargetRepository;
+import jabaclass.settlement.presentation.dto.response.SellerFeeStatementResponse;
 import jabaclass.settlement.presentation.dto.response.SellerSettlementDetailItemResponse;
 import jabaclass.settlement.presentation.dto.response.SellerSettlementDetailPageResponse;
 import jabaclass.settlement.presentation.dto.response.SellerSettlementPageResponse;
@@ -35,6 +39,7 @@ import lombok.RequiredArgsConstructor;
 public class SettlementService implements SettlementUseCase {
 
 	private final SettlementRepository settlementRepository;
+	private final SellerFeeStatementQuery feeStatements;
 	private final SettlementTargetCalculationRepository settlementTargetCalculationRepository;
 	private final SettlementTargetRepository settlementTargetRepository;
 
@@ -84,10 +89,7 @@ public class SettlementService implements SettlementUseCase {
 		int page,
 		int size
 	) {
-		Settlement settlement = settlementRepository.findById(settlementId)
-			.filter(it -> it.getSellerId().equals(sellerId))
-			.filter(item -> item.getStatus() != SettlementStatus.PREPARING)
-			.orElseThrow(() -> new BusinessException(SettlementErrorCode.SETTLEMENT_NOT_FOUND));
+		Settlement settlement = sellerSettlement(sellerId, settlementId);
 
 		Page<SettlementTargetCalculation> calculations = settlementTargetCalculationRepository.findBySettlementIdAndSellerId(
 			settlementId,
@@ -115,6 +117,27 @@ public class SettlementService implements SettlementUseCase {
 			calculations.getTotalPages(),
 			calculations.hasNext()
 		);
+	}
+
+	@Override
+	public List<SellerFeeStatementResponse> getSellerFeeStatements(UUID sellerId, UUID settlementId) {
+		Settlement settlement = sellerSettlement(sellerId, settlementId);
+		if (settlement.getFeeStatementLines() != null) {
+			return settlement.getFeeStatementLines().stream()
+				.sorted(Comparator.comparingLong(SettlementFeeLine::rateMicros))
+				.map(SellerFeeStatementResponse::from)
+				.toList();
+		}
+		return feeStatements.findBySettlementIdOrderByRateMicros(settlementId).stream()
+			.map(SellerFeeStatementResponse::from)
+			.toList();
+	}
+
+	private Settlement sellerSettlement(UUID sellerId, UUID settlementId) {
+		return settlementRepository.findById(settlementId)
+			.filter(it -> it.getSellerId().equals(sellerId))
+			.filter(item -> item.getStatus() != SettlementStatus.PREPARING)
+			.orElseThrow(() -> new BusinessException(SettlementErrorCode.SETTLEMENT_NOT_FOUND));
 	}
 
 	private Pageable pageable(int page, int size, Sort sort) {

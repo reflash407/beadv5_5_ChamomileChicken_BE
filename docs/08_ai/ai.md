@@ -11,9 +11,9 @@
 | 추천 API | 사용자별 추천 목록 조회 |
 | 사용자 행동 수집 | 조회/찜/주문 이벤트를 사용자 활동 이력으로 저장 |
 | 사용자 벡터 생성 | 행동 이력과 상품 임베딩을 합성해 사용자 취향 벡터 생성 |
-| 상품 임베딩 관리 | 상품 이벤트를 받아 OpenAI 임베딩 생성 및 갱신 |
+| 상품 임베딩 관리 | 상품 이벤트를 받아 Spring AI `EmbeddingModel`로 임베딩 생성 및 갱신 |
 | 후보 탐색 | pgvector 코사인 유사도 기반 Top-K 후보 검색 |
-| 추천 이유 생성 | OpenAI Chat Completions로 추천 이유를 비동기 생성 |
+| 추천 이유 생성 | Spring AI `ChatClient`로 추천 이유를 비동기 생성 |
 | 캐시 | userVector 상태와 recommendation snapshot을 Redis에 저장 |
 
 ## 현재 구현 상태
@@ -46,7 +46,14 @@
 
 ```text
 presentation/controller/
+  RecommendationApi.java
   RecommendationController.java
+
+application/dto/
+  CandidateClassDto.java
+  RecommendationItemDto.java
+  RecommendationResponseDto.java
+  RecommendationStatus.java
 
 application/service/
   RecommendationService.java
@@ -55,7 +62,17 @@ application/service/
   UserActivityService.java
   ProductEmbeddingSyncService.java
 
+application/port/external/
+  ProductEmbeddingPort.java
+  RecommendationReasonPort.java
+
+application/port/persistence/
+  CandidateSearchRepository.java
+  RecommendationCacheRepository.java
+
 domain/model/
+  ProductEmbedding.java
+  ProductEmbeddingMetadata.java
   UserActivity.java
   UserVector.java
   UserVectorProfile.java
@@ -65,9 +82,7 @@ domain/model/
 domain/repository/
   UserActivityRepository.java
   ProductEmbeddingRepository.java
-  CandidateSearchRepository.java
   UserVectorCacheRepository.java
-  RecommendationCacheRepository.java
 
 infrastructure/persistence/
   UserActivityJpaRepository.java
@@ -76,7 +91,21 @@ infrastructure/persistence/
   CandidateSearchRepositoryImpl.java
   UserVectorRedisRepository.java
   RecommendationRedisRepository.java
+
+infrastructure/persistence/dto/
+  CachedRecommendation.java
+  CachedUserProfile.java
+
+infrastructure/external/openai/
+  OpenAiEmbeddingAdapter.java
+  OpenAiRecommendationReasonAdapter.java
+
+infrastructure/external/openai/dto/response/
+  GeneratedReason.java
+  GeneratedReasons.java
 ```
+
+`application.dto`의 추천 결과는 서비스와 컨트롤러가 함께 사용합니다. OpenAI 응답과 Redis 저장 형식은 각 인프라 패키지의 DTO에서 정의합니다.
 
 ## 서비스별 책임
 
@@ -91,9 +120,8 @@ infrastructure/persistence/
 
 ### RecommendationReasonAsyncService
 
-- OpenAI Chat Completions 비동기 호출
-- 성공 시 snapshot을 `COMPLETED`로 갱신
-- 실패 시 snapshot을 `FAILED`로 갱신
+- OpenAI Chat Completions를 비동기로 호출해 추천 이유 생성
+- 현재 snapshot의 작업 ID가 일치할 때 `COMPLETED` 또는 `FAILED`로 갱신
 
 ### UserVectorService
 
@@ -111,8 +139,20 @@ infrastructure/persistence/
 
 ### ProductEmbeddingSyncService
 
-- 상품 임베딩 생성/갱신/삭제
-- 전체 user profile / recommendation snapshot 캐시 무효화
+- 상품명·설명·주소로 임베딩을 생성하고 768차원인지 확인한 뒤 PostgreSQL에 저장
+- 상품 삭제 시 임베딩 삭제
+- 상품 임베딩 변경이 커밋되면 전체 user profile / recommendation snapshot 캐시 무효화
+
+## Spring AI 설정
+
+Spring AI 2.0.3의 OpenAI starter를 사용합니다. 모델 설정은 AI 서비스의 `application.yml`에서 관리하고 인증에는 기존 `OPENAI_API_KEY` 환경 변수를 사용합니다.
+
+| 용도 | 모델 | 설정 |
+|---|---|---|
+| 상품 임베딩 | `text-embedding-3-small` | 768차원 |
+| 추천 이유 | `gpt-5.4-mini` | OpenAI Structured Outputs로 상품 ID·이유를 변환 |
+
+OpenAI 호출 제한 시간은 8초입니다. 임베딩 호출 실패는 기존 Kafka 재시도 및 DLQ 흐름으로 전달됩니다. 추천 이유 호출이나 응답 변환이 실패하면 해당 추천을 기본 이유와 함께 `FAILED`로 저장합니다.
 
 ## 주요 흐름
 
@@ -130,15 +170,18 @@ RecommendationController
       -> ProductEmbeddingRepository.findAllByProductIds()
       -> userVector / exclude full rebuild
     -> CandidateSearchRepository.findTopK(userVector, excludedProductIds, 5)
-    -> RecommendationRedisRepository.save(PENDING)
+    -> 후보가 없으면 인기 상품을 COMPLETED로 반환
+    -> RecommendationRedisRepository.startGeneration(PENDING, generationId)
+    -> 이미 다른 작업이 등록했으면 기존 추천 반환
     -> RecommendationReasonAsyncService.generateAndCache()
     -> RecommendationResponseDto 반환
 
 RecommendationReasonAsyncService
-  -> OpenAiClient.generateRecommendationReasons()
-  -> 성공 시 RecommendationRedisRepository.save(COMPLETED)
-  -> 실패 시 RecommendationRedisRepository.save(FAILED)
+  -> OpenAiRecommendationReasonAdapter.generateRecommendationReasons(candidates)
+  -> RecommendationRedisRepository.finishGeneration(generationId, COMPLETED 또는 FAILED)
 ```
+
+pgvector가 후보와 순서를 정합니다. 생성 모델은 확정된 상품 정보로 이유를 작성하며, 일부 상품의 이유가 빠지면 해당 상품에 기본 이유가 표시됩니다.
 
 ### 행동 이벤트 흐름
 

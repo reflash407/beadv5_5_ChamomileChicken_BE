@@ -11,22 +11,20 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jabaclass.ai.application.dto.CandidateClassDto;
+import jabaclass.ai.application.dto.RecommendationItemDto;
+import jabaclass.ai.application.dto.RecommendationResponseDto;
+import jabaclass.ai.application.dto.RecommendationStatus;
+import jabaclass.ai.application.port.persistence.CandidateSearchRepository;
+import jabaclass.ai.application.port.persistence.RecommendationCacheRepository;
 import jabaclass.ai.application.usecase.RecommendationUseCase;
 import jabaclass.ai.domain.model.UserPreferenceState;
 import jabaclass.ai.domain.model.UserVector;
-import jabaclass.ai.domain.repository.CandidateSearchRepository;
-import jabaclass.ai.domain.repository.RecommendationCacheRepository;
-import jabaclass.ai.presentation.dto.response.RecommendationItemDto;
-import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
-import jabaclass.ai.presentation.dto.response.RecommendationStatus;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * 메인 서비스
- */
 @Service
 @Slf4j
 public class RecommendationService implements RecommendationUseCase {
+
 	private static final int RECOMMENDATION_COUNT = 5;
 	private static final String DEFAULT_REASON = "사용자 취향과 유사한 클래스입니다.";
 
@@ -88,13 +86,25 @@ public class RecommendationService implements RecommendationUseCase {
 			}
 
 			RecommendationResponseDto pendingResponse = buildResponse(RecommendationStatus.PENDING, candidates);
-			recommendationCacheRepository.save(userId, pendingResponse);
+			UUID generationId = UUID.randomUUID();
+			RecommendationResponseDto existing = recommendationCacheRepository.startGeneration(
+				userId,
+				generationId,
+				pendingResponse
+			);
+			if (existing != null) {
+				return existing;
+			}
+
 			try {
-				recommendationReasonAsyncService.generateAndCache(userId, userVector, candidates);
+				recommendationReasonAsyncService.generateAndCache(userId, generationId, candidates, pendingResponse);
 			} catch (TaskRejectedException e) {
 				log.warn("추천 이유 비동기 작업 등록 실패. 기본 사유로 응답합니다.", e);
-				RecommendationResponseDto failedResponse = buildResponse(RecommendationStatus.FAILED, candidates);
-				recommendationCacheRepository.save(userId, failedResponse);
+				RecommendationResponseDto failedResponse = new RecommendationResponseDto(
+					RecommendationStatus.FAILED,
+					pendingResponse.recommendations()
+				);
+				recommendationCacheRepository.finishGeneration(userId, generationId, failedResponse);
 				return failedResponse;
 			}
 

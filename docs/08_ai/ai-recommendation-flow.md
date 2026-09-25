@@ -35,7 +35,7 @@ sequenceDiagram
     participant Snapshot as RecommendationRedisRepository
     participant Vector as UserVectorService
     participant Async as RecommendationReasonAsyncService
-    participant OpenAI as OpenAiClient
+    participant OpenAI as OpenAiRecommendationReasonAdapter
 
     Client->>API: GET /api/v1/recommendations
     API->>Service: recommend(userId)
@@ -52,7 +52,7 @@ sequenceDiagram
             Service-->>API: fallback response (COMPLETED)
             API-->>Client: 200 OK
         else 후보 있음
-            Service->>Snapshot: save(PENDING + 기본 추천 이유)
+            Service->>Snapshot: startGeneration(PENDING + 기본 추천 이유)
             Service->>Async: generateAndCache(...)
             Service-->>API: PENDING response
             API-->>Client: 200 OK
@@ -60,9 +60,9 @@ sequenceDiagram
             Async->>OpenAI: generateRecommendationReasons(...)
             alt 성공
                 OpenAI-->>Async: GPT 추천 이유
-                Async->>Snapshot: save(COMPLETED + GPT 추천 이유)
+                Async->>Snapshot: finishGeneration(COMPLETED + GPT 추천 이유)
             else 실패
-                Async->>Snapshot: save(FAILED + 기본 추천 이유)
+                Async->>Snapshot: finishGeneration(FAILED + 기본 추천 이유)
             end
         end
     end
@@ -74,8 +74,8 @@ sequenceDiagram
 2. snapshot이 있으면 `PENDING`, `COMPLETED`, `FAILED` 현재 값을 그대로 반환합니다.
 3. snapshot이 없으면 `UserVectorService`에서 `userVector + excludedProductIds`를 가져옵니다.
 4. 후보가 있으면 기본 추천 이유로 `PENDING` snapshot을 저장하고 즉시 반환합니다.
-5. `RecommendationReasonAsyncService`가 별도 스레드에서 OpenAI 추천 이유 생성을 수행합니다.
-6. 성공하면 snapshot을 `COMPLETED`로, 실패하면 `FAILED`로 갱신합니다.
+5. `RecommendationReasonAsyncService`가 별도 스레드에서 Spring AI로 확정된 후보의 추천 이유를 생성합니다.
+6. snapshot의 작업 ID가 일치하면 생성 결과에 따라 `COMPLETED` 또는 `FAILED`로 갱신합니다.
 7. 후보가 없으면 인기 상품 fallback을 `COMPLETED` 상태로 반환합니다.
 
 프론트 연동 포인트:

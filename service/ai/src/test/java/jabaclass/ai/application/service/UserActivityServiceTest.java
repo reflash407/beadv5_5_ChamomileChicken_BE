@@ -10,8 +10,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import jabaclass.ai.application.port.persistence.RecommendationCacheRepository;
 import jabaclass.ai.domain.model.ActionType;
-import jabaclass.ai.domain.repository.RecommendationCacheRepository;
 import jabaclass.ai.domain.repository.UserActivityRepository;
 
 @ExtendWith(MockitoExtension.class)

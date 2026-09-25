@@ -1,4 +1,4 @@
-package jabaclass.ai.presentation.dto.response;
+package jabaclass.ai.application.dto;
 
 public enum RecommendationStatus {
 	PENDING,

@@ -41,7 +41,7 @@ public class ProductAiEventsConsumer {
 			switch (eventType) {
 				case "PRODUCT_AI_SYNCED" -> {
 					ProductAiSyncedEvent event = objectMapper.readValue(message, ProductAiSyncedEvent.class);
-					productEmbeddingSyncService.saveOrUpdate(event);
+					productEmbeddingSyncService.saveOrUpdate(event.toEmbeddingMetadata());
 					log.debug("AI 임베딩 저장 완료: {}", event.productId());
 				}
 				case "PRODUCT_DELETED" -> {

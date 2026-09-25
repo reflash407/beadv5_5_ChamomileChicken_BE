@@ -39,7 +39,7 @@ sequenceDiagram
     participant Vector as UserVectorService
     participant Search as CandidateSearchRepository
     participant Async as RecommendationReasonAsyncService
-    participant OpenAI as OpenAiClient
+    participant OpenAI as OpenAiRecommendationReasonAdapter
 
     Client->>Controller: GET /api/v1/recommendations
     Controller->>Service: recommend(userId)
@@ -59,8 +59,8 @@ sequenceDiagram
             Service-->>Controller: fallback response (COMPLETED)
             Controller-->>Client: 200 OK
         else 후보 있음
-            Service->>Snapshot: save(PENDING + 기본 추천 이유)
-            Service->>Async: generateAndCache(userId, userVector, candidates)
+            Service->>Snapshot: startGeneration(PENDING + 기본 추천 이유)
+            Service->>Async: generateAndCache(userId, generationId, candidates, pending)
             Service-->>Controller: PENDING response
             Controller-->>Client: 200 OK
 
@@ -68,9 +68,9 @@ sequenceDiagram
                 Async->>OpenAI: generateRecommendationReasons(...)
                 alt 성공
                     OpenAI-->>Async: reasonMap
-                    Async->>Snapshot: save(COMPLETED + GPT 추천 이유)
+                    Async->>Snapshot: finishGeneration(COMPLETED + GPT 추천 이유)
                 else 실패 / timeout / 파싱 오류
-                    Async->>Snapshot: save(FAILED + 기본 추천 이유)
+                    Async->>Snapshot: finishGeneration(FAILED + 기본 추천 이유)
                 end
             and polling
                 Client->>Controller: GET /api/v1/recommendations
@@ -157,7 +157,8 @@ user_vector = normalize(
 ## 5. 추천 이유 생성
 
 - 후보가 잡히면 기본 추천 이유로 먼저 `PENDING` 응답을 반환합니다.
-- OpenAI 추천 이유 생성은 `RecommendationReasonAsyncService`에서 비동기로 수행합니다.
+- `RecommendationReasonAsyncService`는 Spring AI 어댑터를 통해 확정된 후보의 추천 이유를 비동기로 생성합니다.
+- Redis에 같은 작업 ID의 `PENDING`이 남아 있을 때 결과를 반영합니다. 캐시가 삭제되거나 새 작업이 등록되면 이전 결과는 폐기합니다.
 - 성공 시 snapshot을 `COMPLETED`로 갱신합니다.
 - timeout, 5xx, 파싱 실패가 나면 기본 추천 이유를 유지한 채 `FAILED`로 갱신합니다.
 - 비동기 작업 제출 자체가 거절되면 snapshot을 즉시 `FAILED`로 갱신합니다.

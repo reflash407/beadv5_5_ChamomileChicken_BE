@@ -1,16 +1,15 @@
-package jabaclass.ai.infrastructure.persistence.command;
+package jabaclass.ai.domain.model;
 
 import java.math.BigDecimal;
 import java.util.UUID;
 
-public record ProductEmbeddingUpsertCommand(
+public record ProductEmbeddingMetadata(
 	UUID productId,
 	String title,
 	String description,
 	BigDecimal price,
 	String roadAddress,
 	String status,
-	Integer popularity,
-	float[] embedding
+	Integer popularity
 ) {
 }

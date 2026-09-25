@@ -1,8 +1,11 @@
 package jabaclass.ai.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -12,17 +15,20 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.task.TaskRejectedException;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jabaclass.ai.application.dto.CandidateClassDto;
+import jabaclass.ai.application.dto.RecommendationItemDto;
+import jabaclass.ai.application.dto.RecommendationResponseDto;
+import jabaclass.ai.application.dto.RecommendationStatus;
+import jabaclass.ai.application.port.persistence.CandidateSearchRepository;
+import jabaclass.ai.application.port.persistence.RecommendationCacheRepository;
 import jabaclass.ai.domain.model.UserPreferenceState;
 import jabaclass.ai.domain.model.UserVector;
-import jabaclass.ai.domain.repository.CandidateSearchRepository;
-import jabaclass.ai.domain.repository.RecommendationCacheRepository;
-import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
-import jabaclass.ai.presentation.dto.response.RecommendationStatus;
 
 @ExtendWith(MockitoExtension.class)
 class RecommendationServiceTest {
@@ -72,18 +78,52 @@ class RecommendationServiceTest {
 		assertThat(result.status()).isEqualTo(RecommendationStatus.PENDING);
 		assertThat(result.recommendations()).hasSize(1);
 		assertThat(result.recommendations().get(0).reason()).isEqualTo("사용자 취향과 유사한 클래스입니다.");
-		then(recommendationCacheRepository).should().save(
-			org.mockito.ArgumentMatchers.eq(USER_ID),
-			org.mockito.ArgumentMatchers.any(RecommendationResponseDto.class)
+		ArgumentCaptor<UUID> generationId = ArgumentCaptor.forClass(UUID.class);
+		then(recommendationCacheRepository).should().startGeneration(
+			eq(USER_ID),
+			generationId.capture(),
+			eq(result)
 		);
-		then(recommendationReasonAsyncService).should().generateAndCache(USER_ID, userVector, List.of(candidate));
+		then(recommendationReasonAsyncService).should().generateAndCache(
+			USER_ID,
+			generationId.getValue(),
+			List.of(candidate),
+			result
+		);
+	}
+
+	@Test
+	void 비동기_작업_등록이_거절되면_FAILED와_기본_이유를_반환한다() {
+		UserVector userVector = new UserVector(new float[] { 0.1f, 0.2f });
+		CandidateClassDto candidate = candidate("도예 클래스");
+
+		given(userVectorService.getOrCreateState(USER_ID))
+			.willReturn(new UserPreferenceState(userVector, Set.of()));
+		given(candidateSearchRepository.findTopK(userVector, Set.of(), 5)).willReturn(List.of(candidate));
+		willThrow(new TaskRejectedException("추천 이유 작업 큐가 가득 찼습니다."))
+			.given(recommendationReasonAsyncService)
+			.generateAndCache(eq(USER_ID), any(UUID.class), eq(List.of(candidate)), any(RecommendationResponseDto.class));
+
+		RecommendationResponseDto result = recommendationService.recommend(USER_ID);
+
+		assertThat(result.status()).isEqualTo(RecommendationStatus.FAILED);
+		assertThat(result.recommendations()).hasSize(1);
+		assertThat(result.recommendations().getFirst().reason()).isEqualTo("사용자 취향과 유사한 클래스입니다.");
+
+		ArgumentCaptor<UUID> generationId = ArgumentCaptor.forClass(UUID.class);
+		then(recommendationCacheRepository).should().startGeneration(
+			eq(USER_ID),
+			generationId.capture(),
+			any(RecommendationResponseDto.class)
+		);
+		then(recommendationCacheRepository).should().finishGeneration(USER_ID, generationId.getValue(), result);
 	}
 
 	@Test
 	void snapshot_캐시가_있으면_그대로_반환한다() {
 		RecommendationResponseDto cached = new RecommendationResponseDto(
 			RecommendationStatus.COMPLETED,
-			List.of(new jabaclass.ai.presentation.dto.response.RecommendationItemDto(
+			List.of(new RecommendationItemDto(
 				PRODUCT_ID,
 				"향수 클래스",
 				"차분한 취향에 잘 맞는 클래스입니다."

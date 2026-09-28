@@ -9,6 +9,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     implementation 'org.springframework:spring-web'
     implementation 'org.apache.httpcomponents.client5:httpclient5'
+    implementation 'io.github.resilience4j:resilience4j-circuitbreaker:2.3.0'
 
     testCompileOnly 'org.projectlombok:lombok'
     testAnnotationProcessor 'org.projectlombok:lombok'

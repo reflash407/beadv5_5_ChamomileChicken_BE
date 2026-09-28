@@ -8,6 +8,7 @@ import org.springframework.batch.core.job.JobExecution;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import jabaclass.settlement.infrastructure.batch.launcher.SettlementBatchJobLauncher;
+import jabaclass.settlement.infrastructure.batch.reader.PayoutDispatchItemReader;
 
 public record SettlementBatchRunResult(
 	String runId,
@@ -29,7 +30,7 @@ public record SettlementBatchRunResult(
 			execution.getStatus(),
 			elapsedMs,
 			execution.getExitStatus().getExitCode(),
-			execution.getExecutionContext().getString("payoutResumeAt", null)
+			execution.getExecutionContext().getString(PayoutDispatchItemReader.RESUME_AT, null)
 		);
 	}
 }

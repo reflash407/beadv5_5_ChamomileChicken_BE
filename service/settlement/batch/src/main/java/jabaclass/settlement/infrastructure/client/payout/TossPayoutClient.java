@@ -21,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
@@ -153,6 +154,8 @@ public class TossPayoutClient implements PayoutPort {
 			return new Submission(Submission.Outcome.ACCEPTED, page.items().stream().map(item -> toObservation(item, true)).toList(), null, Duration.ZERO, false);
 		} catch (RestClientResponseException e) {
 			return classify(e);
+		} catch (ResourceAccessException e) {
+			return Submission.transportFailure("PAYOUT_RESPONSE_UNCERTAIN", Duration.ZERO, true);
 		} catch (RestClientException | JOSEException | ParseException | JsonProcessingException | IllegalArgumentException e) {
 			return Submission.uncertain("PAYOUT_RESPONSE_UNCERTAIN", Duration.ZERO, true);
 		}
@@ -230,7 +233,7 @@ public class TossPayoutClient implements PayoutPort {
 			return Submission.rateLimited(retryAfter);
 		}
 		if (status >= 500) {
-			return Submission.uncertain(code, retryAfter, retryAfter.isZero());
+			return Submission.transportFailure(code, retryAfter, retryAfter.isZero());
 		}
 		if (LOOKUP_FIRST.contains(code)) {
 			return Submission.uncertain(code, retryAfter, false);

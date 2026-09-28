@@ -31,6 +31,7 @@ public class PayoutCompletionJobConfig {
 			.tasklet(new PayoutCompletionTasklet(reader, dispatch::submitBatch, writer, executor), manager)
 			.transactionAttribute(new DefaultTransactionAttribute(TransactionDefinition.PROPAGATION_NOT_SUPPORTED))
 			.stream(reader)
+			.listener(reader)
 			.build();
 	}
 }

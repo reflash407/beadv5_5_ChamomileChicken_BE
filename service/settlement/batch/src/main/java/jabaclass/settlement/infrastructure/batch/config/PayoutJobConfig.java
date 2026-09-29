@@ -30,6 +30,7 @@ import jabaclass.settlement.application.service.payout.PayoutDispatchService;
 import jabaclass.settlement.application.service.payout.PayoutDispatchService.DispatchResult;
 import jabaclass.settlement.application.service.payout.PayoutPolicy;
 import jabaclass.settlement.application.service.payout.PayoutPreparationService;
+import jabaclass.settlement.application.service.payout.PayoutSubmissionCircuit;
 import jabaclass.settlement.application.service.payout.PayoutWebhookWorker;
 import jabaclass.settlement.common.error.BusinessException;
 import jabaclass.settlement.common.error.PayoutErrorCode;
@@ -144,7 +145,8 @@ public class PayoutJobConfig {
 			.transactionAttribute(new DefaultTransactionAttribute(TransactionDefinition.PROPAGATION_NOT_SUPPORTED))
 			.reader(reader)
 			.processor(dispatch::submitBatch)
-			.writer(writer);
+			.writer(writer)
+			.listener(reader);
 	}
 
 	@Bean
@@ -172,10 +174,10 @@ public class PayoutJobConfig {
 	@StepScope
 	public PayoutDispatchItemReader tossPayoutDispatchItemReader(
 		DataSource dataSource, PayoutPreparationRepository store, PayoutPreparationService preparation, PayoutPort provider,
-		PayoutPolicy policy, @Value("#{jobParameters['settlementMonth']}") String month
+		PayoutPolicy policy, PayoutSubmissionCircuit circuit, @Value("#{jobParameters['settlementMonth']}") String month
 	) {
 		PayoutCandidateItemReader candidates = new PayoutCandidateItemReader(dataSource, month);
-		return new PayoutDispatchItemReader(month, store, preparation, provider, policy, candidates);
+		return new PayoutDispatchItemReader(month, store, preparation, provider, policy, candidates, circuit);
 	}
 
 	@Bean

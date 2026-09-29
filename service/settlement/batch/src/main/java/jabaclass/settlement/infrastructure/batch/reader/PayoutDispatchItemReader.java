@@ -5,17 +5,22 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.batch.core.ExitStatus;
+import org.springframework.batch.core.listener.StepExecutionListener;
+import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
 import org.springframework.batch.infrastructure.item.ItemStreamReader;
 
 import jabaclass.settlement.application.port.external.PayoutPort;
 import jabaclass.settlement.application.service.payout.PayoutPolicy;
 import jabaclass.settlement.application.service.payout.PayoutPreparationService;
+import jabaclass.settlement.application.service.payout.PayoutSubmissionCircuit;
 import jabaclass.settlement.domain.repository.PayoutPreparationRepository;
+import jabaclass.settlement.domain.repository.PayoutSubmissionPauseRepository.Pause;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-public class PayoutDispatchItemReader implements ItemStreamReader<UUID> {
+public class PayoutDispatchItemReader implements ItemStreamReader<UUID>, StepExecutionListener {
 
 	public static final String DEFERRED = "PAYOUT_DEFERRED";
 	public static final String RESUME_AT = "payoutResumeAt";
@@ -26,6 +31,7 @@ public class PayoutDispatchItemReader implements ItemStreamReader<UUID> {
 	private final PayoutPort provider;
 	private final PayoutPolicy policy;
 	private final PayoutCandidateItemReader candidates;
+	private final PayoutSubmissionCircuit circuit;
 
 	private boolean started;
 	private UUID lastPreparedId;
@@ -33,10 +39,11 @@ public class PayoutDispatchItemReader implements ItemStreamReader<UUID> {
 	private boolean candidatesOpen;
 	private boolean candidatesExhausted;
 	private boolean stopped;
+	private boolean deferredByCircuit;
 
 	public PayoutDispatchItemReader(
 		String month, PayoutPreparationRepository store, PayoutPreparationService preparation,
-		PayoutPort provider, PayoutPolicy policy, PayoutCandidateItemReader candidates
+		PayoutPort provider, PayoutPolicy policy, PayoutCandidateItemReader candidates, PayoutSubmissionCircuit circuit
 	) {
 		this.month = month;
 		this.store = store;
@@ -44,6 +51,7 @@ public class PayoutDispatchItemReader implements ItemStreamReader<UUID> {
 		this.provider = provider;
 		this.policy = policy;
 		this.candidates = candidates;
+		this.circuit = circuit;
 	}
 
 	@Override
@@ -67,6 +75,19 @@ public class PayoutDispatchItemReader implements ItemStreamReader<UUID> {
 			started = true;
 		}
 
+		Pause pause = circuit.pause(provider.scope());
+		if (pause != null && pause.nextCheckAt().isAfter(Instant.now())) {
+			deferReading();
+			return null;
+		}
+		UUID batchId = readEligibleBatch(timing);
+		if (batchId != null && pause != null) {
+			deferReading();
+		}
+		return batchId;
+	}
+
+	private UUID readEligibleBatch(ReadTiming timing) throws Exception {
 		if (!preparedExhausted) {
 			UUID id = store.nextPreparedBatchId(month, lastPreparedId, Instant.now());
 			if (id != null) {
@@ -122,6 +143,26 @@ public class PayoutDispatchItemReader implements ItemStreamReader<UUID> {
 
 	public void stopReading() {
 		stopped = true;
+	}
+
+	private void deferReading() {
+		deferredByCircuit = true;
+		stopReading();
+	}
+
+	@Override
+	public ExitStatus afterStep(StepExecution step) {
+		if (!started || !ExitStatus.COMPLETED.getExitCode().equals(step.getExitStatus().getExitCode())) {
+			return null;
+		}
+		Pause pause = circuit.pause(provider.scope());
+		Instant now = Instant.now();
+		Instant resumeAt = pause == null ? now : pause.nextCheckAt();
+		if (!deferredByCircuit && !resumeAt.isAfter(now)) {
+			return null;
+		}
+		step.getJobExecution().getExecutionContext().putString(RESUME_AT, resumeAt.toString());
+		return new ExitStatus(DEFERRED, "resumeAt=" + resumeAt);
 	}
 
 	private static final class ReadTiming {

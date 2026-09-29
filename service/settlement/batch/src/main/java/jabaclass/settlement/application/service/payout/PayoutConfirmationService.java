@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 
 import jabaclass.settlement.domain.model.payout.PayoutObservation;
 import jabaclass.settlement.application.port.external.PayoutPort;
+import jabaclass.settlement.application.port.external.PayoutPort.Submission;
 import jabaclass.settlement.application.port.external.PayoutPort.Submission.Outcome;
 import jabaclass.settlement.application.exception.PayoutLookupException;
 import jabaclass.settlement.application.port.external.TransferRetryDelayPort;
@@ -62,8 +63,8 @@ public class PayoutConfirmationService {
 				return;
 			}
 			for (Claim claim : claims) {
-				Claim resend = lifecycle.claimRecoverySend(claim, Instant.now());
-				if (resend != null && dispatch.send(resend).outcome() == Outcome.RATE_LIMITED) {
+				Submission resend = dispatch.resend(claim);
+				if (resend != null && resend.outcome() == Outcome.RATE_LIMITED) {
 					byFirstSendDate.values().forEach(group -> group.forEach(pending ->
 						lifecycle.deferRecovery(pending, Duration.ZERO, Instant.now())));
 					return;

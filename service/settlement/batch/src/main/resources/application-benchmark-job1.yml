@@ -1,0 +1,4 @@
+settlement:
+  batch:
+    calculate:
+      job-name: settlementCalculateJob

@@ -3,6 +3,7 @@ package jabaclass.settlement.application.service.payout;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import org.springframework.stereotype.Service;
 
@@ -10,6 +11,7 @@ import jabaclass.settlement.application.port.external.PayoutPort;
 import jabaclass.settlement.application.port.external.PayoutPort.Submission;
 import jabaclass.settlement.application.port.external.TransferRetryDelayPort;
 import jabaclass.settlement.application.service.payout.PayoutLifecycle.Claim;
+import jabaclass.settlement.application.service.payout.PayoutSubmissionCircuit.Permit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -23,47 +25,77 @@ public class PayoutDispatchService {
 	private final PayoutPolicy policy;
 	private final TransferRetryDelayPort delay;
 	private final PayoutRequestPacer pacer;
+	private final PayoutSubmissionCircuit circuit;
 
 	public DispatchResult submitBatch(UUID batchId) {
 		for (int attempt = 0; attempt < policy.immediateAttempts(); attempt++) {
-			long claimStarted = System.nanoTime();
-			Claim claim = lifecycle.claimSend(batchId, provider.scope(), Instant.now(), attempt > 0);
-			long claimFinished = System.nanoTime();
-			if (claim == null) {
-				return null;
-			}
-			DispatchResult result = submit(claim, claimStarted, claimFinished);
-			if (!result.submission().immediateRetry() || attempt + 1 == policy.immediateAttempts()) {
+			boolean immediateRetry = attempt > 0;
+			DispatchResult result = submit(() -> lifecycle.claimSend(batchId, provider.scope(), Instant.now(), immediateRetry));
+			if (result == null || !result.submission().immediateRetry() || attempt + 1 == policy.immediateAttempts()
+				|| circuit.isPaused(provider.scope(), Instant.now())) {
 				return result;
 			}
+
+			// Release the current lease and persist UNKNOWN before claiming the retry.
 			saveResult(result);
 			delay.pause(policy.immediateBackoff(attempt));
 		}
 		return null;
 	}
 
-	public Submission send(Claim claim) {
-		DispatchResult result = submit(claim, 0L, 0L);
+	public Submission resend(Claim recovery) {
+		DispatchResult result = submit(() -> lifecycle.claimRecoverySend(recovery, Instant.now()));
+		if (result == null) {
+			lifecycle.deferRecovery(recovery, Duration.ZERO, Instant.now());
+			return null;
+		}
 		saveResult(result);
 		return result.submission();
 	}
 
-	private DispatchResult submit(Claim claim, long claimStarted, long claimFinished) {
+	private DispatchResult submit(Supplier<Claim> claimSend) {
+		String scope = provider.scope();
+		if (circuit.isPaused(scope, Instant.now())) {
+			return null;
+		}
+
 		long pacerStarted = System.nanoTime();
 		long pacerAcquired = pacer.awaitSlot();
 		long pacerFinished = System.nanoTime();
-		if (!policy.withinIdempotencyWindow(claim.firstSendStartedAt(), Instant.now())) {
-			return new DispatchResult(claim,
-				Submission.uncertain(PayoutLifecycle.RETRY_WINDOW_OR_LIMIT, Duration.ZERO, false), System.nanoTime());
+		Permit permit = circuit.acquire(scope, Instant.now());
+		if (permit == null) {
+			return null;
 		}
-		long started = System.nanoTime();
-		Submission submission = provider.submit(claim.payload(), claim.idempotencyKey());
-		long completed = System.nanoTime();
-		log.debug("[PAYOUT_HTTP] elapsedMs={} batchId={} outcome={} code={} startedNs={} completedNs={} "
-				+ "claimStartedNs={} claimFinishedNs={} pacerStartedNs={} pacerAcquiredNs={} pacerFinishedNs={}",
-			Duration.ofNanos(completed - started).toMillis(), claim.id(), submission.outcome(), submission.code(),
-			started, completed, claimStarted, claimFinished, pacerStarted, pacerAcquired, pacerFinished);
-		return new DispatchResult(claim, submission, completed);
+
+		boolean recorded = false;
+		try {
+			long claimStarted = System.nanoTime();
+			Claim claim = claimSend.get();
+			long claimFinished = System.nanoTime();
+			if (claim == null) {
+				return null;
+			}
+			if (!policy.withinIdempotencyWindow(claim.firstSendStartedAt(), Instant.now())) {
+				return new DispatchResult(claim,
+					Submission.uncertain(PayoutLifecycle.RETRY_WINDOW_OR_LIMIT, Duration.ZERO, false), System.nanoTime());
+			}
+
+			long started = System.nanoTime();
+			Submission submission = provider.submit(claim.payload(), claim.idempotencyKey());
+			long completed = System.nanoTime();
+			recorded = true;
+			circuit.record(permit, submission, completed - started, Instant.now());
+
+			log.debug("[PAYOUT_HTTP] elapsedMs={} batchId={} outcome={} code={} startedNs={} completedNs={} "
+					+ "claimStartedNs={} claimFinishedNs={} pacerStartedNs={} pacerAcquiredNs={} pacerFinishedNs={}",
+				Duration.ofNanos(completed - started).toMillis(), claim.id(), submission.outcome(), submission.code(),
+				started, completed, claimStarted, claimFinished, pacerStarted, pacerAcquired, pacerFinished);
+			return new DispatchResult(claim, submission, completed);
+		} finally {
+			if (!recorded) {
+				circuit.release(permit);
+			}
+		}
 	}
 
 	public void saveResult(DispatchResult result) {

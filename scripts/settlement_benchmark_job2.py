@@ -2,6 +2,7 @@
 """Measure PostgreSQL or Redis settlement aggregation on isolated databases."""
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 from math import ceil
@@ -17,6 +18,7 @@ from settlement_benchmark_report import (
     STATEMENT_FIELDS, compare_snapshots, statement_category, summarize_logs, write_csv,
 )
 from settlement_benchmark_seed import ROOT, add_distribution_arguments, build_plan
+from settlement_job2_seed import defer_seed_indexes, report_seed_progress
 
 
 AGGREGATION_STEP = "settlementAggregationStep"
@@ -36,6 +38,7 @@ QUERY_PREFIXES = {
     "settlement_id_reader": "select s.id from settlements s where",
     "settlement_sum": "select c.settlement_id, sum(",
     "redis_calculation_reader": "select c.settlement_id, c.settlement_base_amount,",
+    "fee_statement_insert": "insert into settlement_fee_statements",
     "settlement_update": "update settlements set original_amount",
     "historical_grade_sum": "select seller_id,sum(original_amount)",
 }
@@ -79,12 +82,15 @@ def stage_totals(statements):
 
 def check_statements(stages, rows, sellers, sum_calls, *, use_redis=False):
     expected = {"settlement_update": {"rows": sellers}}
+    statement_rows = stages.get("fee_statement_insert", {}).get("rows", 0)
+    if statement_rows < sellers:
+        raise ValueError("Expected at least one saved fee statement per finalized settlement.")
     if use_redis:
         expected["redis_calculation_reader"] = {"calls": 1, "rows": rows}
         unexpected = ("settlement_id_reader", "settlement_sum")
     else:
         expected["settlement_id_reader"] = {"rows": sellers}
-        expected["settlement_sum"] = {"calls": sum_calls, "rows": sellers}
+        expected["settlement_sum"] = {"calls": sum_calls, "rows": statement_rows}
         unexpected = ("redis_calculation_reader",)
     for stage in (*unexpected, "source_target", "seller_policy", "historical_grade_sum"):
         if stage in stages:
@@ -129,21 +135,35 @@ def start_redis(benchmark, directory, delay_ms):
     return services, network
 
 
-def prepare(benchmark, plan, directory, index_layout):
+def prepare(benchmark, plan, directory, index_layout, *, seed_timeout=None, bulk_seed=False, verify_json_schema=False):
     started = time.monotonic()
     benchmark.start(directory)
+    if verify_json_schema:
+        json_type = benchmark.sql("""
+            SELECT data_type FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'settlements' AND column_name = 'fee_statement_lines';
+            """)
+        if json_type != "jsonb":
+            raise ValueError("Expected settlements.fee_statement_lines to be jsonb before seeding.")
     benchmark.apply_indexes(index_layout)
 
-    print("  Seeding PREPARING settlements and linked payment/refund calculations", flush=True)
-    seed_started = time.monotonic()
-    benchmark.seed(plan, directory / "seed-response.json", prepare_calculations=True)
-    seed_ms = round((time.monotonic() - seed_started) * 1000)
-    benchmark.stop_app(directory / "docker-stop-after-seed.log")
-    benchmark.sql("ANALYZE;")
-    benchmark.sql("""
-        ALTER DATABASE settlement_benchmark RENAME TO settlement_benchmark_prepared;
-        ALTER DATABASE settlement_benchmark_prepared ALLOW_CONNECTIONS false;
-    """, database="postgres")
+    with (
+        report_seed_progress(benchmark) if bulk_seed else nullcontext(),
+        defer_seed_indexes(benchmark, directory) if bulk_seed else nullcontext(),
+    ):
+        print("  Seeding PREPARING settlements and linked payment/refund calculations", flush=True)
+        seed_started = time.monotonic()
+        benchmark.seed(plan, directory / "seed-response.json", prepare_calculations=True, timeout=seed_timeout)
+        seed_ms = round((time.monotonic() - seed_started) * 1000)
+        benchmark.stop_app(directory / "docker-stop-after-seed.log")
+
+    if bulk_seed:
+        # The template remains in this cluster during measurement, where autovacuum can still reach it.
+        print("  Vacuuming, freezing, and analyzing the seeded database before creating the template", flush=True)
+        benchmark.sql("VACUUM (FREEZE, ANALYZE);")
+    else:
+        benchmark.sql("ANALYZE;")
+    benchmark.freeze_comparison_database()
     preparation_ms = round((time.monotonic() - started) * 1000)
     save_json(directory / "preparation-timing.json", {"seed_ms": seed_ms, "preparation_ms": preparation_ms})
     return seed_ms, preparation_ms
@@ -279,6 +299,7 @@ def stage_metrics(run):
         "redis_save_reader_ms": redis_save["readMs"]["total"] if redis_save else None,
         "redis_save_writer_ms": redis_save["writeMs"]["total"] if redis_save else None,
         "settlement_update_sql_ms": settlement_update["total_exec_time"],
+        "settlement_update_calls": settlement_update["calls"],
         "settlement_update_rows": settlement_update["rows"],
         "calculation_update_rows": run["tables"]["settlement_target_calculations"]["n_tup_upd"],
     }
@@ -362,8 +383,9 @@ def main():
     parser.add_argument("--index-layout", choices=("current", "per-query", "consolidated", "optimized"), default="current")
     parser.add_argument("--aggregation", choices=("postgresql", "redis", "all", "redis-layouts"), default="postgresql",
                         help="Use redis-layouts to compare Hash with HSCAN, BITFIELD with HSCAN, and BITFIELD with GETRANGE.")
-    parser.add_argument("--redis-implementation", choices=("pipeline", "lua", "lua-net-derived", *REDIS_LAYOUTS),
-                        default="pipeline")
+    parser.add_argument("--redis-implementation", nargs="+", default=("pipeline",),
+                        choices=("pipeline", "lua", "lua-net-derived", "bitfield-fee-range", "bitfield-fee-scan",
+                                 "bitfield-fee-scan-ordered", *REDIS_LAYOUTS))
     parser.add_argument("--redis-delay-ms", type=int, nargs="+", metavar="MS",
                         help="Extra Redis RTT in milliseconds. Defaults to 1 for redis-layouts. "
                              "Use 0 for a proxy control without added delay.")
@@ -390,8 +412,10 @@ def main():
     compare_all = args.aggregation == "all"
     compare_layouts = args.aggregation == "redis-layouts"
     needs_redis = use_redis or compare_all or compare_layouts
-    if args.redis_implementation != "pipeline" and not use_redis:
+    if tuple(args.redis_implementation) != ("pipeline",) and not use_redis:
         parser.error("--redis-implementation requires --aggregation redis.")
+    if len(set(args.redis_implementation)) != len(args.redis_implementation):
+        parser.error("Redis implementations must be unique.")
     if args.redis_memory_gib is not None and (args.redis_memory_gib < 1 or not needs_redis):
         parser.error("--redis-memory-gib requires Redis and a positive integer.")
     delays = args.redis_delay_ms
@@ -452,7 +476,7 @@ def main():
         modes.extend(("postgresql", "pipeline", None, size) for size in sum_group_sizes or (None,))
     implementations = {
         "postgresql": (),
-        "redis": (args.redis_implementation,),
+        "redis": args.redis_implementation,
         "all": ("pipeline", "lua"),
         "redis-layouts": REDIS_LAYOUTS,
     }[args.aggregation]

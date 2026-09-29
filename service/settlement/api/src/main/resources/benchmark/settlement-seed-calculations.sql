@@ -47,6 +47,8 @@ CROSS JOIN LATERAL (
 ) AS rate
 CROSS JOIN LATERAL (SELECT trunc(t.settlement_base_amount * rate.applied, 2) AS amount) AS fee;
 
+ANALYZE public.settlement_target_calculations;
+
 INSERT INTO public.settlement_target_calculations (
     id, created_at, updated_at, settlement_target_id, settlement_month, seller_id,
     settlement_base_amount, seller_grade_id, grade_policy_id, base_fee_rate, promotion_discount_rate,

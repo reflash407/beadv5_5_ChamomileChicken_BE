@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    hikari:
+      minimum-idle: 2
+      connection-timeout: ${BENCH_JOB2_ACQUIRE_TIMEOUT_MS:30000}
+      pool-name: settlement-benchmark
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, prometheus
+  metrics:
+    distribution:
+      slo:
+        hikaricp.connections.acquire: 10ms,25ms,50ms,100ms,250ms,500ms,1s,2s,5s
+
+clients:
+  payout:
+    security-key: benchmark-local-webhook-signature

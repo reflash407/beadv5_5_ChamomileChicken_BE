@@ -221,13 +221,14 @@ SELECT md5(payment_key || ':target-payment')::uuid, CURRENT_TIMESTAMP, CURRENT_T
        seller_gross - deposit_paid - trunc(seller_gross - platform_discount - deposit_paid)
 FROM payment_tenders;
 
--- Job 2 assembles the same input in a temporary table, without maintaining the live target indexes.
+-- Job 2 needs two lookup indexes to match refunds to their original payments.
 DO $$
 BEGIN
     IF (SELECT prepare_calculations FROM benchmark_seed_config) THEN
-        CREATE INDEX ON pg_temp.benchmark_seed_targets (id);
-        CREATE INDEX ON pg_temp.benchmark_seed_targets (payment_id) WHERE target_type = 'PAYMENT';
-        ANALYZE pg_temp.benchmark_seed_targets;
+        CREATE INDEX benchmark_seed_target_id_idx ON benchmark_seed_target_rows (id);
+        CREATE INDEX benchmark_seed_target_payment_idx ON benchmark_seed_target_rows (payment_id)
+            WHERE target_type = 'PAYMENT';
+        ANALYZE benchmark_seed_target_rows;
     END IF;
 END $$;
 

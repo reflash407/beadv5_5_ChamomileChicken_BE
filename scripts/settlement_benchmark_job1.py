@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+from socket import timeout as SocketTimeout
 import subprocess
 import time
 from urllib.error import HTTPError
@@ -236,7 +237,7 @@ class Benchmark:
             raise RuntimeError(result.stderr.strip() or result.stdout.strip() or f"{command[0]} failed")
         return result.stdout.strip()
 
-    def sql(self, source, *, database="settlement_benchmark", **variables):
+    def sql(self, source, *, database="settlement_benchmark", timeout=None, **variables):
         command = [
             *self.compose, "exec", "-T", "-e", "PGOPTIONS=-c pg_stat_statements.track=none",
             "settlement-db", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "benchmark",
@@ -244,7 +245,7 @@ class Benchmark:
         ]
         for key, value in variables.items():
             command.extend(["-v", f"{key}={value}"])
-        return self.run(command, source=source)
+        return self.run(command, source=source, timeout=timeout)
 
     def read_sql(self, filename, **variables):
         source = (SCRIPTS / filename).read_text(encoding="utf-8")
@@ -345,17 +346,25 @@ class Benchmark:
             raise ValueError(f"Expected a loopback benchmark API address, got {address!r}.")
         self.seed_url = f"http://{address}{SEED_API_PATH}"
 
-    def seed(self, plan, path, *, prepare_calculations=False):
+    def seed(self, plan, path, *, prepare_calculations=False, timeout=None):
         url = self.seed_url + "&prepareCalculations=true" if prepare_calculations else self.seed_url
         request = Request(url, data=json.dumps(plan).encode("utf-8"), method="POST",
                           headers={"Content-Type": "application/json"})
+        wait_seconds = self.timeout if timeout is None else timeout
+        if wait_seconds == 0:
+            wait_seconds = None
         try:
-            with self.api.open(request, timeout=self.timeout) as response:
+            with self.api.open(request, timeout=wait_seconds) as response:
                 if response.status != 204:
                     raise ValueError(f"Unexpected seed HTTP status: {response.status}.")
         except HTTPError as error:
             path.write_bytes(error.read())
             raise
+        except SocketTimeout as error:
+            save_json(path, {"status": "TIMEOUT", "timeout_seconds": wait_seconds})
+            if wait_seconds is None:
+                raise
+            raise TimeoutError(f"Waited {wait_seconds}s for the seed HTTP response.") from error
         save_json(path, {"status": 204})
 
     def run_job1(self, month, directory, *, mode="single", workers=2, rows_per_partition=1_000_000,
@@ -500,7 +509,7 @@ class Benchmark:
                  log=directory / "docker-db-ready.log", timeout=110)
         timing["postgres_restart_and_ready_ms"] = round((time.monotonic() - started) * 1000)
         if cooldown_seconds:
-            print(f"  Cooling down for {cooldown_seconds:,} seconds before measuring Job 1", flush=True)
+            print(f"  Cooling down for {cooldown_seconds:,} seconds before measurement", flush=True)
             started = time.monotonic()
             time.sleep(cooldown_seconds)
             timing["cooldown_ms"] = round((time.monotonic() - started) * 1000)

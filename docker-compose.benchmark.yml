@@ -50,9 +50,11 @@ services:
     environment:
       <<: *settlement-env
       SPRING_PROFILES_ACTIVE: ${BENCH_SETTLEMENT_API_PROFILES:-dev}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${BENCH_SETTLEMENT_API_POOL_SIZE:-10}
+      BENCH_JOB2_ACQUIRE_TIMEOUT_MS: ${BENCH_JOB2_ACQUIRE_TIMEOUT_MS:-30000}
       SPRING_KAFKA_ADMIN_AUTO_CREATE: "false"
       SPRING_KAFKA_LISTENER_AUTO_STARTUP: "false"
-      DB_DDL_AUTO: update
+      DB_DDL_AUTO: ${BENCH_SETTLEMENT_API_DDL_AUTO:-update}
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9002/actuator/health/readiness"]
       interval: 5s

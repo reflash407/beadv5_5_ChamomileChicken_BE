@@ -1,0 +1,19 @@
+groups:
+  - name: settlement-batch
+    rules:
+      - alert: SettlementJobFailed
+        expr: |
+          sum by (environment, run_id, job_name, job_execution_id, batch_status) (
+            count_over_time(
+              {job="settlement-batch", environment=~".+"} |= "[SETTLEMENT_BATCH] runId="
+                | regexp "runId=(?P<run_id>[a-f0-9-]{36}) job=(?P<job_name>[A-Za-z0-9._:-]+) month=[0-9-]+ status=(?P<batch_status>FAILED|STOPPED|ABANDONED) elapsedMs=(?:[0-9]+|null) jobExecutionId=(?P<job_execution_id>[1-9][0-9]*)(?: |$)"
+                | job_execution_id != ""
+              [10m]
+            )
+          ) > 0
+        labels:
+          service: settlement
+          severity: critical
+          signal_source: batch_failure_log
+        annotations:
+          summary: "정산 배치가 완료되지 않았습니다."

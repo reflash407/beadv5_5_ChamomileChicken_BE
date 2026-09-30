@@ -12,6 +12,7 @@ import jabaclass.settlement.infrastructure.batch.reader.PayoutDispatchItemReader
 
 public record SettlementBatchRunResult(
 	String runId,
+	Long jobExecutionId,
 	String job,
 	String settlementMonth,
 	BatchStatus status,
@@ -25,6 +26,7 @@ public record SettlementBatchRunResult(
 			? null : Duration.between(execution.getStartTime(), execution.getEndTime()).toMillis();
 		return new SettlementBatchRunResult(
 			execution.getJobParameters().getString(SettlementBatchJobLauncher.RUN_ID_PARAMETER_NAME),
+			execution.getId(),
 			execution.getJobInstance().getJobName(),
 			execution.getJobParameters().getString(SettlementBatchJobLauncher.SETTLEMENT_MONTH_PARAMETER_NAME),
 			execution.getStatus(),

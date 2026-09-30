@@ -22,10 +22,11 @@ public class SettlementJobExecutionListener implements JobExecutionListener {
 	@Override
 	public void beforeJob(JobExecution jobExecution) {
 		log.info(
-			"[SETTLEMENT_BATCH] runId={} job={} month={} status=STARTED",
+			"[SETTLEMENT_BATCH] runId={} job={} month={} status=STARTED jobExecutionId={}",
 			runId(jobExecution),
 			jobExecution.getJobInstance().getJobName(),
-			jobExecution.getJobParameters().getString(SettlementBatchJobLauncher.SETTLEMENT_MONTH_PARAMETER_NAME)
+			jobExecution.getJobParameters().getString(SettlementBatchJobLauncher.SETTLEMENT_MONTH_PARAMETER_NAME),
+			jobExecution.getId()
 		);
 	}
 
@@ -38,22 +39,24 @@ public class SettlementJobExecutionListener implements JobExecutionListener {
 				SettlementBatchJobLauncher.SETTLEMENT_MONTH_PARAMETER_NAME);
 			if (jobExecution.getStatus() == BatchStatus.COMPLETED) {
 				log.info(
-					"[SETTLEMENT_BATCH] runId={} job={} month={} status=COMPLETED elapsedMs={}",
+					"[SETTLEMENT_BATCH] runId={} job={} month={} status=COMPLETED elapsedMs={} jobExecutionId={}",
 					runId(jobExecution),
 					jobExecution.getJobInstance().getJobName(),
 					month,
-					elapsedMs
+					elapsedMs,
+					jobExecution.getId()
 				);
 				return;
 			}
 
 			log.error(
-				"[SETTLEMENT_BATCH] runId={} job={} month={} status={} elapsedMs={} exitDescription={}",
+				"[SETTLEMENT_BATCH] runId={} job={} month={} status={} elapsedMs={} jobExecutionId={} exitDescription={}",
 				runId(jobExecution),
 				jobExecution.getJobInstance().getJobName(),
 				month,
 				jobExecution.getStatus(),
 				elapsedMs,
+				jobExecution.getId(),
 				jobExecution.getExitStatus().getExitDescription()
 			);
 		} finally {

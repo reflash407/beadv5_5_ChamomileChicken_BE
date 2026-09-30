@@ -1,0 +1,9 @@
+{{ define "settlement.batch.slack" -}}
+{{ range .Alerts.Firing -}}
+*{{ .Labels.job_name }}* · {{ .Labels.environment }} · {{ .Labels.batch_status }}
+배치 실행 {{ .Labels.run_id }} · Spring Batch 실행 {{ .Labels.job_execution_id }}
+경보 시각 {{ .StartsAt.Format "2006-01-02 15:04:05 MST" }}
+{{ else -}}
+활성 정산 배치 실패 경보가 없습니다.
+{{ end -}}
+{{- end }}

@@ -1,6 +1,7 @@
 package jabaclass.product.presentation.dto.response;
 
 import java.util.UUID;
+
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -8,7 +9,7 @@ import lombok.Getter;
 @AllArgsConstructor
 public class UploadResponseDto {
 
-    private UUID fileId;
-    private String uploadUrl;
-    private String storagePath;
+	private UUID fileId;
+	private String uploadUrl;
+	private String storagePath;
 }

@@ -2,12 +2,9 @@ package jabaclass.product.domain.model;
 
 import java.util.UUID;
 
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
 import jabaclass.product.domain.model.status.ReservationStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;
@@ -22,6 +19,9 @@ import lombok.experimental.SuperBuilder;
 @SuperBuilder
 @Table(name = "products_users", schema = "public")
 public class ProductUser extends EntityBase {
+
+	@Column(name = "order_id", unique = true)
+	private UUID orderId;
 
 	@Column(name = "product_schedule_id", nullable = false)
 	private UUID productScheduleId;

@@ -119,7 +119,7 @@ class UserVectorServiceTest {
 				orderedProductId, orderedEmbedding
 			));
 
-		UserVector result = userVectorService.generate(USER_ID);
+		UserVector result = userVectorService.getOrCreateState(USER_ID).userVector();
 
 		assertThat(result.vector()[0]).isCloseTo((float) (1.0 / Math.sqrt(101.0)), within(0.0001f));
 		assertThat(result.vector()[1]).isCloseTo((float) (10.0 / Math.sqrt(101.0)), within(0.0001f));
@@ -146,7 +146,7 @@ class UserVectorServiceTest {
 				oldProductId, oldEmbedding
 			));
 
-		UserVector result = userVectorService.generate(USER_ID);
+		UserVector result = userVectorService.getOrCreateState(USER_ID).userVector();
 
 		assertThat(result.vector()[0]).isGreaterThan(result.vector()[1]);
 	}

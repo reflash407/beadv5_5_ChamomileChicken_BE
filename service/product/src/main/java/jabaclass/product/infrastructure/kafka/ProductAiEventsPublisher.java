@@ -30,10 +30,15 @@ public class ProductAiEventsPublisher {
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
 	public void handle(ProductAiSyncedEvent event) {
 		try {
-			send(ProductEventType.PRODUCT_AI_SYNCED, event.productId().toString(), objectMapper.writeValueAsString(event));
+			send(ProductEventType.PRODUCT_AI_SYNCED, event.productId().toString(),
+				objectMapper.writeValueAsString(event));
 		} catch (Exception e) {
-			log.error("AI 동기화 이벤트 발행 실패: productId={}, error={}",
-				event.productId(), e.getMessage(), e);
+			log.error(
+				"AI 동기화 이벤트 발행 실패: productId={}, error={}",
+				event.productId(),
+				e.getMessage(),
+				e
+			);
 		}
 	}
 
@@ -41,10 +46,15 @@ public class ProductAiEventsPublisher {
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
 	public void handle(ProductDeletedEvent event) {
 		try {
-			send(ProductEventType.PRODUCT_DELETED, event.productId().toString(), objectMapper.writeValueAsString(event));
+			send(ProductEventType.PRODUCT_DELETED, event.productId().toString(),
+				objectMapper.writeValueAsString(event));
 		} catch (Exception e) {
-			log.error("상품 삭제 이벤트 발행 실패: productId={}, error={}",
-				event.productId(), e.getMessage(), e);
+			log.error(
+				"상품 삭제 이벤트 발행 실패: productId={}, error={}",
+				event.productId(),
+				e.getMessage(),
+				e
+			);
 		}
 	}
 
@@ -54,8 +64,13 @@ public class ProductAiEventsPublisher {
 		try {
 			send(ProductEventType.PRODUCT_VIEWED, event.userId().toString(), objectMapper.writeValueAsString(event));
 		} catch (Exception e) {
-			log.error("상품 조회 이벤트 발행 실패: userId={}, productId={}, error={}",
-				event.userId(), event.productId(), e.getMessage(), e);
+			log.error(
+				"상품 조회 이벤트 발행 실패: userId={}, productId={}, error={}",
+				event.userId(),
+				event.productId(),
+				e.getMessage(),
+				e
+			);
 		}
 	}
 
@@ -64,11 +79,17 @@ public class ProductAiEventsPublisher {
 	public void handle(ProductWishlistedEvent event) {
 		try {
 			log.info("찜 이벤트 Kafka 발행 시작: userId={}, productId={}", event.userId(), event.productId());
-			send(ProductEventType.PRODUCT_WISHLISTED, event.userId().toString(), objectMapper.writeValueAsString(event));
+			send(ProductEventType.PRODUCT_WISHLISTED, event.userId().toString(),
+				objectMapper.writeValueAsString(event));
 			log.info("찜 이벤트 Kafka 발행 완료: userId={}, productId={}", event.userId(), event.productId());
 		} catch (Exception e) {
-			log.error("상품 찜 이벤트 발행 실패: userId={}, productId={}, error={}",
-				event.userId(), event.productId(), e.getMessage(), e);
+			log.error(
+				"상품 찜 이벤트 발행 실패: userId={}, productId={}, error={}",
+				event.userId(),
+				event.productId(),
+				e.getMessage(),
+				e
+			);
 		}
 	}
 

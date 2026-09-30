@@ -3,46 +3,51 @@ package jabaclass.order.presentation.openapi;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jabaclass.order.common.auth.CurrentUser;
 import jabaclass.order.domain.model.OrderStatus;
 import jabaclass.order.presentation.dto.request.CreateOrderRequestDto;
 import jabaclass.order.presentation.dto.response.CreateOrderResponseDto;
 import jabaclass.order.presentation.dto.response.OrderRefundInfoResponseDto;
 import jabaclass.order.presentation.dto.response.OrderResponseDto;
-import org.springframework.http.ResponseEntity;
-import jabaclass.order.common.auth.CurrentUser;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestParam;
 
 @Tag(name = "Order", description = "주문 API")
 public interface OrderOpenApi {
 
-    @Operation(summary = "주문 생성", description = "예치금과 상품 재고를 검증한 뒤 주문을 생성합니다.")
-    @ApiResponse(
-        responseCode = "201",
-        description = "주문 생성 성공",
-        content = @Content(schema = @Schema(implementation = CreateOrderResponseDto.class))
-    )
-    @CommonErrorResponses
-    ResponseEntity<CreateOrderResponseDto> create(
-        @Parameter(hidden = true) @CurrentUser UUID userId,
-        @RequestBody CreateOrderRequestDto requestDto
-    );
+	@Operation(summary = "주문 생성", description = "예치금과 상품 재고를 검증한 뒤 주문을 생성합니다.")
+	@ApiResponse(
+		responseCode = "201",
+		description = "주문 생성 성공",
+		content = @Content(schema = @Schema(implementation = CreateOrderResponseDto.class))
+	)
+	@ApiResponse(
+		responseCode = "409",
+		description = "결제 조건 변경 또는 주문 요청 키 충돌. 준비 단계 거절 시 checkoutRejectionCode를 반환합니다."
+	)
+	@CommonErrorResponses
+	ResponseEntity<CreateOrderResponseDto> create(
+		@Parameter(hidden = true) @CurrentUser UUID userId,
+		@RequestBody CreateOrderRequestDto requestDto
+	);
 
-    @Operation(summary = "주문 단건 조회", description = "주문 ID로 주문 정보를 조회합니다.")
-    @ApiResponse(
-        responseCode = "200",
-        description = "주문 조회 성공",
-        content = @Content(schema = @Schema(implementation = OrderResponseDto.class))
-    )
-    @CommonErrorResponses
-    ResponseEntity<OrderResponseDto> getById(@CurrentUser UUID userId, @PathVariable UUID orderId);
+	@Operation(summary = "주문 단건 조회", description = "주문 ID로 주문 정보를 조회합니다.")
+	@ApiResponse(
+		responseCode = "200",
+		description = "주문 조회 성공",
+		content = @Content(schema = @Schema(implementation = OrderResponseDto.class))
+	)
+	@CommonErrorResponses
+	ResponseEntity<OrderResponseDto> getById(@CurrentUser UUID userId, @PathVariable UUID orderId);
 
 	@Operation(summary = "주문 환불 정보 조회", description = "환불 완료된 주문의 클래스 시작일, 환불 처리일, 환불 비율을 조회합니다.")
 	@ApiResponse(
@@ -53,16 +58,16 @@ public interface OrderOpenApi {
 	@CommonErrorResponses
 	ResponseEntity<OrderRefundInfoResponseDto> getRefundInfo(@CurrentUser UUID userId, @PathVariable UUID orderId);
 
-    @Operation(summary = "내 주문 목록 조회", description = "로그인한 사용자의 주문 목록을 조회합니다.")
-    @ApiResponse(
-        responseCode = "200",
-        description = "주문 목록 조회 성공",
-        content = @Content(schema = @Schema(implementation = OrderResponseDto.class))
-    )
-    @CommonErrorResponses
-    ResponseEntity<List<OrderResponseDto>> getOrders(
-        @Parameter(hidden = true) @CurrentUser UUID userId,
-        @RequestParam(required = false) OrderStatus status
-    );
+	@Operation(summary = "내 주문 목록 조회", description = "로그인한 사용자의 주문 목록을 조회합니다.")
+	@ApiResponse(
+		responseCode = "200",
+		description = "주문 목록 조회 성공",
+		content = @Content(schema = @Schema(implementation = OrderResponseDto.class))
+	)
+	@CommonErrorResponses
+	ResponseEntity<List<OrderResponseDto>> getOrders(
+		@Parameter(hidden = true) @CurrentUser UUID userId,
+		@RequestParam(required = false) OrderStatus status
+	);
 
 }

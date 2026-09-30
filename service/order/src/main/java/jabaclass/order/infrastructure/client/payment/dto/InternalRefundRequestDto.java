@@ -4,7 +4,5 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 public record InternalRefundRequestDto(
-	UUID orderId,
-	BigDecimal refundRate
-) {
+	UUID orderId, UUID paymentId, BigDecimal pgRefundAmount, UUID orderCancellationId) {
 }

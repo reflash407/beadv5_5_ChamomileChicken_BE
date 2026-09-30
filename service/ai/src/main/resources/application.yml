@@ -9,17 +9,23 @@ spring:
 
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-    consumer:
-      auto-offset-reset: earliest
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
-openai:
-  api:
-    key: ${OPENAI_API_KEY:}
-  http:
-    connect-timeout: 2s
-    read-timeout: 8s
+  ai:
+    model:
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
+    openai:
+      api-key: "${OPENAI_API_KEY:}"
+      timeout: 8s
+      max-retries: 0
+      chat:
+        model: gpt-5.4-mini
+      embedding:
+        model: text-embedding-3-small
+        dimensions: 768
 
 management:
   endpoints:

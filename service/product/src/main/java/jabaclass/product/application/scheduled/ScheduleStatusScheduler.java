@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 @Slf4j
 public class ScheduleStatusScheduler {
+
 	private final ScheduleUseCase scheduleUseCase;
 	private static final int BATCH_SIZE = 100;
 

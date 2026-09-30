@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Repository;
 
 import jabaclass.product.domain.model.ProductUser;
+import jabaclass.product.domain.model.status.ReservationStatus;
 import jabaclass.product.domain.repository.ProductUserRepository;
 import lombok.RequiredArgsConstructor;
 
@@ -19,6 +20,16 @@ public class ProductUserRepositoryAdapter implements ProductUserRepository {
 	@Override
 	public List<ProductUser> findByProductScheduleId(UUID scheduleId) {
 		return productUserJpaRepository.findByProductScheduleId(scheduleId);
+	}
+
+	@Override
+	public List<ProductUser> findByProductScheduleIdAndStatus(UUID scheduleId, ReservationStatus status) {
+		return productUserJpaRepository.findByProductScheduleIdAndStatus(scheduleId, status);
+	}
+
+	@Override
+	public Optional<ProductUser> findByOrderId(UUID orderId) {
+		return productUserJpaRepository.findByOrderId(orderId);
 	}
 
 	@Override

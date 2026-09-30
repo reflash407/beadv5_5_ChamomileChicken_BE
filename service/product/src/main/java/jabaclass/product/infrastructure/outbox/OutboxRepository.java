@@ -12,21 +12,21 @@ import org.springframework.data.repository.query.Param;
 public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
 
 	@Query(value = """
-		SELECT * FROM product_outbox_events
-		WHERE status = 'PENDING'
-		   OR (status = 'SENDING' AND last_attempt_at < :threshold)
-		ORDER BY reg_dt ASC
-		LIMIT :limit
-		FOR UPDATE SKIP LOCKED
-	""", nativeQuery = true)
+			SELECT * FROM product_outbox_events
+			WHERE status = 'PENDING'
+			   OR (status = 'SENDING' AND last_attempt_at < :threshold)
+			ORDER BY reg_dt ASC
+			LIMIT :limit
+			FOR UPDATE SKIP LOCKED
+		""", nativeQuery = true)
 	List<OutboxEvent> findProcessableEvents(LocalDateTime threshold, int limit);
 
 	@Modifying(clearAutomatically = true)
 	@Query(value = """
-		UPDATE product_outbox_events
-		SET status = 'PENDING', retry_count = 0
-		WHERE status = 'FAILED'
-		  AND event_type IN (:esEventTypes)
-	""", nativeQuery = true)
+			UPDATE product_outbox_events
+			SET status = 'PENDING', retry_count = 0
+			WHERE status = 'FAILED'
+			  AND event_type IN (:esEventTypes)
+		""", nativeQuery = true)
 	int resetFailedEsEvents(@Param("esEventTypes") List<String> esEventTypes);
 }

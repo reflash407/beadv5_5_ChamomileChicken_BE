@@ -1,9 +1,9 @@
 package jabaclass.payment.domain.repository;
 
-import jabaclass.payment.domain.model.DepositPayment;
-
 import java.util.Optional;
 import java.util.UUID;
+
+import jabaclass.payment.domain.model.DepositPayment;
 
 public interface DepositPaymentRepository {
 

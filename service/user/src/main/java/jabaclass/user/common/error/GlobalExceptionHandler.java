@@ -1,66 +1,70 @@
 package jabaclass.user.common.error;
 
+import jabaclass.user.auth.application.exception.AuthException;
+import jabaclass.user.common.dto.ApiResponseDto;
+
+import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import jabaclass.user.auth.application.exception.AuthException;
-import jabaclass.user.common.dto.ApiResponseDto;
-import lombok.extern.slf4j.Slf4j;
-
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandler {
+    @ExceptionHandler(IllegalArgumentException.class)
+    public org.springframework.http.ResponseEntity<java.util.Map<String, String>> handleArgument(
+            IllegalArgumentException ex) {
+        return org.springframework.http.ResponseEntity.badRequest()
+                .body(
+                        java.util.Map.of(
+                                "message", ex.getMessage() == null ? "요청 값 오류" : ex.getMessage()));
+    }
 
-	/**
-	 * Validation 에러 처리
-	 * Request 값의 문제이므로 HttpStatus.BAD_REQUEST로 고정합니다.
-	 */
-	@ExceptionHandler(MethodArgumentNotValidException.class)
-	public ResponseEntity<ApiResponseDto<Void>> handleValidationException(MethodArgumentNotValidException ex) {
-		String message = ex.getBindingResult()
-			.getFieldError()
-			.getDefaultMessage();
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public org.springframework.http.ResponseEntity<java.util.Map<String, String>> handleStatus(
+            org.springframework.web.server.ResponseStatusException ex) {
+        return org.springframework.http.ResponseEntity.status(ex.getStatusCode())
+                .body(
+                        java.util.Map.of(
+                                "message", ex.getReason() == null ? "요청 처리 실패" : ex.getReason()));
+    }
 
-		return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-			.body(ApiResponseDto.fail(HttpStatus.BAD_REQUEST, message));
-	}
+    /** Validation 에러 처리 Request 값의 문제이므로 HttpStatus.BAD_REQUEST로 고정합니다. */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleValidationException(
+            MethodArgumentNotValidException ex) {
+        String message = ex.getBindingResult().getFieldError().getDefaultMessage();
 
-	/**
-	 * BusinessException 처리
-	 * 서비스 로직에서 발생하는 비즈니스 예외를 처리합니다.
-	 */
-	@ExceptionHandler(BusinessException.class)
-	public ResponseEntity<ApiResponseDto<Void>> handleBusinessException(BusinessException ex) {
-		return ResponseEntity.status(ex.getStatus())
-			.body(ApiResponseDto.fail(ex.getStatus(), ex.getMessage()));
-	}
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponseDto.fail(HttpStatus.BAD_REQUEST, message));
+    }
 
-	/**
-	 * 서버 에러 처리
-	 * 최상위 예외인 Exception에 대해 500 에러로 응답합니다.
-	 */
-	@ExceptionHandler(Exception.class)
-	public ResponseEntity<ApiResponseDto<Void>> handleServerError(Exception ex) {
-		log.error("Internal Server Error", ex); // 예외 스택 트레이스 로깅 추가
-		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-			.body(ApiResponseDto.fail(
-				CommonErrorCode.INTERNAL_SERVER_ERROR.getStatus(),
-				CommonErrorCode.INTERNAL_SERVER_ERROR.getMessage()
-			));
-	}
+    /** BusinessException 처리 서비스 로직에서 발생하는 비즈니스 예외를 처리합니다. */
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleBusinessException(BusinessException ex) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(ApiResponseDto.fail(ex.getStatus(), ex.getMessage()));
+    }
 
-	/**
-	 *  Auth 에러 처리
-	 *  로그인 관련 예외를 처리합니다.
-	 */
-	@ExceptionHandler(AuthException.class)
-	public ResponseEntity<ApiResponseDto<Void>> handleAuthException(
-		jabaclass.user.auth.application.exception.AuthException ex) {
-		return ResponseEntity
-			.status(ex.getStatus())
-			.body(ApiResponseDto.fail(ex.getStatus(), ex.getMessage()));
-	}
+    /** 서버 에러 처리 최상위 예외인 Exception에 대해 500 에러로 응답합니다. */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleServerError(Exception ex) {
+        log.error("Internal Server Error", ex); // 예외 스택 트레이스 로깅 추가
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(
+                        ApiResponseDto.fail(
+                                CommonErrorCode.INTERNAL_SERVER_ERROR.getStatus(),
+                                CommonErrorCode.INTERNAL_SERVER_ERROR.getMessage()));
+    }
+
+    /** Auth 에러 처리 로그인 관련 예외를 처리합니다. */
+    @ExceptionHandler(AuthException.class)
+    public ResponseEntity<ApiResponseDto<Void>> handleAuthException(
+            jabaclass.user.auth.application.exception.AuthException ex) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(ApiResponseDto.fail(ex.getStatus(), ex.getMessage()));
+    }
 }

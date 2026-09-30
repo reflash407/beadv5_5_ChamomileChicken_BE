@@ -7,9 +7,21 @@ import java.util.UUID;
 public record InternalRefundResponseDto(
 	UUID refundId,
 	UUID paymentId,
-	UUID productId,
-	BigDecimal depositRefundAmount,
-	BigDecimal totalRefundAmount,
-	LocalDateTime occurredAt
-) {
+	BigDecimal pgRefundAmount,
+	LocalDateTime processedAt,
+	String status) {
+	public InternalRefundResponseDto(
+		UUID id,
+		UUID paymentId,
+		BigDecimal amount,
+		LocalDateTime at
+	) {
+		this(
+			id,
+			paymentId,
+			amount,
+			at,
+			"COMPLETED"
+		);
+	}
 }

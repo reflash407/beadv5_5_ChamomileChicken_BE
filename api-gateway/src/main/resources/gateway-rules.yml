@@ -23,6 +23,10 @@ gateway:
     - method: GET
       path: /api/v1/products/*/availability
     - method: GET
+      path: /api/v1/products/schedules/*/checkout
+    - method: GET
+      path: /api/v1/products/*/price-quote
+    - method: GET
       path: /api/v1/products/*/reviewList
     - method: GET
       path: /api/v1/products/*/reviews/*
@@ -42,6 +46,12 @@ gateway:
       path: /docs/**
 
   rbac:
+    - method: POST
+      path: /api/v1/products/*/discount-policies
+      allowedRoles: [SELLER, ADMIN]
+    - method: DELETE
+      path: /api/v1/products/*/discount-policies/*
+      allowedRoles: [SELLER, ADMIN]
     - method: POST
       path: /api/v1/products
       allowedRoles:

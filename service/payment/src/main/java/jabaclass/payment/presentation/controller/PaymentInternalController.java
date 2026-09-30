@@ -1,65 +1,43 @@
 package jabaclass.payment.presentation.controller;
 
-import java.time.LocalDateTime;
-import java.util.UUID;
-
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
-
-import jabaclass.payment.application.usecase.PaymentSettlementQueryUseCase;
-import jabaclass.payment.application.usecase.PaymentUseCase;
-import jabaclass.payment.presentation.dto.request.InternalRefundRequestDto;
-import jabaclass.payment.presentation.dto.response.InternalRefundDetailResponseDto;
-import jabaclass.payment.presentation.dto.response.InternalRefundResponseDto;
-import jabaclass.payment.presentation.dto.response.PaymentSettlementSliceResponseDto;
-import jabaclass.payment.presentation.dto.response.RefundSettlementSliceResponseDto;
-import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import jabaclass.payment.application.usecase.PaymentUseCase;
+import jabaclass.payment.presentation.dto.request.InternalRefundRequestDto;
+import jabaclass.payment.presentation.dto.request.PreparePaymentRequestDto;
+import jabaclass.payment.presentation.dto.response.InternalRefundResponseDto;
+import jabaclass.payment.presentation.dto.response.PaymentResponseDto;
+import lombok.RequiredArgsConstructor;
 
 @RestController
-@RequestMapping("/api/v1/payments")
+@RequestMapping("/api/v1/payments/internal")
 @RequiredArgsConstructor
-public class PaymentInternalController implements PaymentInternalApi {
+public class PaymentInternalController {
 
-	private final PaymentSettlementQueryUseCase paymentSettlementQueryUseCase;
 	private final PaymentUseCase paymentUseCase;
+	private final jabaclass.payment.application.service.PaymentService paymentService;
 
-	@PostMapping("/internal/refunds")
-	public InternalRefundResponseDto refundByOrder(@RequestBody InternalRefundRequestDto request) {
-		return paymentUseCase.refundByOrder(request);
+	@org.springframework.web.bind.annotation.GetMapping("/orders/{orderId}")
+	public PaymentResponseDto get(
+		@org.springframework.web.bind.annotation.PathVariable java.util.UUID orderId) {
+		return paymentService.getByOrderId(orderId);
 	}
 
-	@Override
-	@GetMapping("/internal/refunds/orders/{orderId}")
-	public InternalRefundDetailResponseDto getRefundInfoByOrder(@PathVariable UUID orderId) {
-		return paymentUseCase.getRefundInfoByOrder(orderId);
+	@PostMapping("/expire")
+	public PaymentResponseDto expire(@RequestBody PreparePaymentRequestDto request) {
+		return paymentService.closeOrder(request);
 	}
 
-	@Override
-	@GetMapping("/settlement-targets")
-	public PaymentSettlementSliceResponseDto getPaymentSettlementTargets(
-		@RequestParam LocalDateTime from,
-		@RequestParam LocalDateTime to,
-		@RequestParam(required = false) LocalDateTime cursorUpdatedAt,
-		@RequestParam(required = false) UUID cursorId,
-		@RequestParam(defaultValue = "1000") int size
-	) {
-		return paymentSettlementQueryUseCase.getPaymentSettlementTargets(from, to, cursorUpdatedAt, cursorId, size);
+	@PostMapping("/prepare")
+	public PaymentResponseDto prepare(@RequestBody PreparePaymentRequestDto request) {
+		return paymentUseCase.create(request);
 	}
 
-	@Override
-	@GetMapping("/refunds/settlement-targets")
-	public RefundSettlementSliceResponseDto getRefundSettlementTargets(
-		@RequestParam LocalDateTime from,
-		@RequestParam LocalDateTime to,
-		@RequestParam(required = false) LocalDateTime cursorUpdatedAt,
-		@RequestParam(required = false) UUID cursorId,
-		@RequestParam(defaultValue = "1000") int size
-	) {
-		return paymentSettlementQueryUseCase.getRefundSettlementTargets(from, to, cursorUpdatedAt, cursorId, size);
+	@PostMapping("/refunds")
+	public InternalRefundResponseDto cancel(@RequestBody InternalRefundRequestDto request) {
+		return paymentUseCase.cancel(request);
 	}
 }

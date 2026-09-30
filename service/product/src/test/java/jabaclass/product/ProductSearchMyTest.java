@@ -1,9 +1,13 @@
 package jabaclass.product;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.BDDMockito.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.never;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -91,7 +95,12 @@ class ProductSearchMyTest {
 	@Test
 	void 내_상품_목록_조회_title_없을때_성공() {
 		// given
-		SearchProductRequestDto request = new SearchProductRequestDto(null, 0, 10, ProductStatus.ENABLE);
+		SearchProductRequestDto request = new SearchProductRequestDto(
+			null,
+			0,
+			10,
+			ProductStatus.ENABLE
+		);
 		Page<ProductDocument> esPage = new PageImpl<>(List.of(doc1, doc2));
 		given(productSearchRepository.findAllBySellerId(eq(SELLER_ID.toString()), any(Pageable.class)))
 			.willReturn(esPage);
@@ -110,7 +119,12 @@ class ProductSearchMyTest {
 	@Test
 	void 내_상품_목록_조회_title_있을때_성공() {
 		// given
-		SearchProductRequestDto request = new SearchProductRequestDto("향수", 0, 10, ProductStatus.ENABLE);
+		SearchProductRequestDto request = new SearchProductRequestDto(
+			"향수",
+			0,
+			10,
+			ProductStatus.ENABLE
+		);
 		Page<ProductDocument> esPage = new PageImpl<>(List.of(doc1));
 		given(
 			productSearchRepository.searchByKeywordAndSellerId(eq("향수"), eq(SELLER_ID.toString()), any(Pageable.class)))
@@ -131,7 +145,12 @@ class ProductSearchMyTest {
 	@Test
 	void 내_상품_목록_조회_결과_비어있을때_성공() {
 		// given
-		SearchProductRequestDto request = new SearchProductRequestDto("없는키워드", 0, 10, ProductStatus.ENABLE);
+		SearchProductRequestDto request = new SearchProductRequestDto(
+			"없는키워드",
+			0,
+			10,
+			ProductStatus.ENABLE
+		);
 		given(productSearchRepository.searchByKeywordAndSellerId(eq("없는키워드"), eq(SELLER_ID.toString()),
 			any(Pageable.class)))
 			.willReturn(new PageImpl<>(List.of()));

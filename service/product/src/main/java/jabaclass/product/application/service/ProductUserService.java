@@ -9,10 +9,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import jabaclass.product.application.acl.SellerRepository;
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.application.usecase.ProductUserUseCase;
 import jabaclass.product.common.exception.CommonErrorCode;
 import jabaclass.product.domain.model.ProductUser;
+import jabaclass.product.domain.model.status.ReservationStatus;
 import jabaclass.product.domain.repository.ProductUserRepository;
 import jabaclass.product.infrastructure.acl.dto.response.UserResponseDto;
 import jabaclass.product.presentation.dto.request.CreateProductUserRequestDto;
@@ -31,7 +32,11 @@ public class ProductUserService implements ProductUserUseCase {
 
 	@Override
 	public List<ProductUserResponseDto> getUser(UUID scheduleId) {
-		List<ProductUser> list = pUserRepository.findByProductScheduleId(scheduleId);
+		List<ProductUser> list =
+			pUserRepository.findByProductScheduleIdAndStatus(scheduleId, ReservationStatus.CONFIRMED);
+		if (list.isEmpty()) {
+			return List.of();
+		}
 
 		// 검색해온 상품의 user uuid를 List에 담는 작업
 		List<UUID> uuidList = list

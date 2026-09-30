@@ -9,8 +9,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import jabaclass.ai.domain.model.ProductEmbeddingMetadata;
 import jabaclass.ai.domain.repository.ProductEmbeddingRepository;
-import jabaclass.ai.infrastructure.persistence.command.ProductEmbeddingUpsertCommand;
 import lombok.RequiredArgsConstructor;
 
 @Repository
@@ -54,7 +54,7 @@ public class ProductEmbeddingRepositoryImpl implements ProductEmbeddingRepositor
 	}
 
 	@Override
-	public void upsert(ProductEmbeddingUpsertCommand command) {
+	public void upsert(ProductEmbeddingMetadata product, float[] embedding) {
 		String sql = """
 			INSERT INTO product_embeddings (
 				id,
@@ -79,14 +79,14 @@ public class ProductEmbeddingRepositoryImpl implements ProductEmbeddingRepositor
 		jdbcTemplate.update(
 			sql,
 			ps -> {
-				ps.setObject(1, command.productId());
-				ps.setString(2, command.title());
-				ps.setString(3, command.description());
-				ps.setBigDecimal(4, command.price());
-				ps.setString(5, command.roadAddress());
-				ps.setString(6, command.status());
-				ps.setObject(7, command.popularity());
-				ps.setString(8, toPgVector(command.embedding()));
+				ps.setObject(1, product.productId());
+				ps.setString(2, product.title());
+				ps.setString(3, product.description());
+				ps.setBigDecimal(4, product.price());
+				ps.setString(5, product.roadAddress());
+				ps.setString(6, product.status());
+				ps.setObject(7, product.popularity());
+				ps.setString(8, toPgVector(embedding));
 			}
 		);
 	}

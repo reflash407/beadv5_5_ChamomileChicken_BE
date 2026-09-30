@@ -18,7 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import jabaclass.product.application.acl.SellerRepository;
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.application.service.ProductUserService;
 import jabaclass.product.common.exception.CommonErrorCode;
 import jabaclass.product.domain.model.ProductUser;
@@ -59,7 +59,7 @@ class ProductUserServiceTest {
 
 	@Test
 	void 예약자_목록을_조회한다() {
-		given(pUserRepository.findByProductScheduleId(SCHEDULE_ID)).willReturn(List.of(productUser));
+		given(pUserRepository.findByProductScheduleIdAndStatus(SCHEDULE_ID, ReservationStatus.CONFIRMED)).willReturn(List.of(productUser));
 		given(sellerRepository.findSellerList(List.of(USER_ID)))
 			.willReturn(Optional.of(List.of(new UserResponseDto(USER_ID, "buyer", "USER"))));
 

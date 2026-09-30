@@ -3,7 +3,8 @@ package jabaclass.payment.infrastructure.outbox;
 public enum EventType {
 	PAYMENT_COMPLETED("payment.events"),
 	PAYMENT_FAILED("payment.events"),
-	PAYMENT_EXPIRED("payment.events");
+	PAYMENT_EXPIRED("payment.events"),
+	PAYMENT_REFUND_COMPLETED("payment.events");
 
 	private final String topic;
 

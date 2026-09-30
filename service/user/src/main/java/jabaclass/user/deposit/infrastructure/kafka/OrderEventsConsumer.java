@@ -21,14 +21,22 @@ public class OrderEventsConsumer {
 
 	private final DepositUseCase depositUseCase;
 	private final ObjectMapper objectMapper;
+	private final DepositHoldEventHandler depositHoldEventHandler;
 
-	@KafkaListener(topics = "order.events", groupId = "deposit-service")
+	@KafkaListener(topics = "order.events", groupId = "deposit-service",
+		autoStartup = "${spring.kafka.listener.auto-startup:true}")
 	public void consume(ConsumerRecord<String, String> record) {
+		if (record.headers().lastHeader("eventType") == null) {
+			log.warn("order.events 헤더 누락. key={}", record.key());
+			return;
+		}
 		String eventType = new String(record.headers().lastHeader("eventType").value(), StandardCharsets.UTF_8);
 		String message = record.value();
 
 		try {
 			switch (eventType) {
+				case "ORDER_DEPOSIT_CAPTURE_REQUESTED", "ORDER_DEPOSIT_RELEASE_REQUESTED", "ORDER_DEPOSIT_RETURN_REQUESTED" ->
+					depositHoldEventHandler.handle(eventType, objectMapper.readValue(message, DepositHoldEvent.class));
 				case "ORDER_DEPOSIT_REFUND_REQUESTED" -> handleDepositRefundRequested(message);
 				case "ORDER_EXPIRED" -> handleOrderExpired(message);
 					default -> log.warn("알 수 없는 eventType: {}", eventType);

@@ -1,5 +1,10 @@
 package jabaclass.payment.domain.model;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.Objects;
+import java.util.UUID;
+
 import jabaclass.payment.common.error.PaymentErrorCode;
 import jabaclass.payment.common.error.PaymentException;
 import jakarta.persistence.Column;
@@ -10,43 +15,31 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Getter;
-
-import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.UUID;
 
 @Entity
 @Table(name = "payments")
 @Getter
-public class Payment extends BaseEntity{
+public class Payment extends BaseEntity {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.UUID)
 	@Column(name = "id", nullable = false, updatable = false)
 	private UUID id;
 
-	@Column(name = "user_id", nullable = false)
-	private UUID userId;
-
-	@Column(name = "product_id", nullable = false)
-	private UUID productId;
-
-	@Column(name = "order_id", nullable = false)
+	@Column(name = "order_id", nullable = false, unique = true)
 	private UUID orderId;
+
+	@Column(name = "payment_deadline")
+	private java.time.Instant paymentDeadline;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "payment_method", length = 20)
 	private PaymentMethod paymentMethod;
 
-	@Column(name = "payment_amount", precision = 19, scale = 2)
-	private BigDecimal paymentAmount;
-
-	@Column(name = "deposit_amount", precision = 19, scale = 2)
-	private BigDecimal depositAmount;
-
-	@Column(name = "total_amount", nullable = false, precision = 19, scale = 2)
-	private BigDecimal totalAmount;
+	@Column(name = "pg_amount", nullable = false, precision = 19, scale = 2)
+	private BigDecimal pgAmount;
 
 	@Enumerated(EnumType.STRING)
 	@Column(name = "payment_status", nullable = false, length = 20)
@@ -58,101 +51,149 @@ public class Payment extends BaseEntity{
 	@Column(name = "paid_at")
 	private LocalDateTime paidAt;
 
-	protected Payment() {
+	@Column(name = "refund_id")
+	private UUID refundId;
 
+	@Column(name = "pg_cancelled_amount", precision = 19, scale = 2)
+	private BigDecimal pgCancelledAmount;
+
+	@Column(name = "pg_cancelled_at")
+	private LocalDateTime pgCancelledAt;
+
+	@Version
+	@Column(name = "version", nullable = false)
+	private Long version;
+
+	protected Payment() {
 	}
 
-	private Payment(
-		UUID id,
-		UUID userId,
-		UUID productId,
-		UUID orderId,
-		PaymentMethod paymentMethod,
-		BigDecimal paymentAmount,
-		BigDecimal depositAmount,
-		BigDecimal totalAmount,
-		PaymentStatus status
-	) {
-		this.id = id;
-		this.userId = userId;
-		this.productId = productId;
-		this.orderId = orderId;
-		this.paymentMethod = paymentMethod;
-		this.paymentAmount = paymentAmount;
-		this.depositAmount = depositAmount;
-		this.totalAmount = totalAmount;
-		this.status = status;
+	public static Payment create(UUID orderId, PaymentMethod paymentMethod, BigDecimal pgAmount) {
+		if (orderId == null || pgAmount == null) {
+			throw new PaymentException(PaymentErrorCode.INVALID_AMOUNT);
+		}
+		if (pgAmount.signum() < 0) {
+			throw new PaymentException(PaymentErrorCode.INVALID_NEGATIVE_AMOUNT);
+		}
+		if (pgAmount.signum() > 0 && paymentMethod == null) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
+		}
+		Payment payment = new Payment();
+		payment.orderId = orderId;
+		payment.paymentMethod = paymentMethod;
+		payment.pgAmount = pgAmount;
+		payment.status = PaymentStatus.READY;
+		if (pgAmount.signum() == 0) {
+			payment.markDone(null);
+		}
+		return payment;
 	}
 
 	public static Payment create(
-		UUID userId,
-		UUID productId,
 		UUID orderId,
-		PaymentMethod paymentMethod,
-		BigDecimal paymentAmount,
-		BigDecimal depositAmount
+		PaymentMethod method,
+		BigDecimal amount,
+		java.time.Instant deadline
 	) {
-		validate(paymentAmount, depositAmount);
-
-		BigDecimal totalAmount = paymentAmount.add(depositAmount);
-
-		return new Payment(
-			null,
-			userId,
-			productId,
-			orderId,
-			paymentMethod,
-			paymentAmount,
-			depositAmount,
-			totalAmount,
-			PaymentStatus.READY
-		);
+		Payment payment = create(orderId, method, amount);
+		payment.paymentDeadline = deadline;
+		return payment;
 	}
 
-	private static void validate(BigDecimal paymentAmount, BigDecimal depositAmount) {
-		if (paymentAmount == null || depositAmount == null) {
-			throw new PaymentException(PaymentErrorCode.INVALID_AMOUNT);
-		}
+	/** 준비 응답이 유실된 주문도 같은 orderId의 새 생성/승인을 차단한다. */
+	public static Payment expired(UUID orderId, BigDecimal amount, java.time.Instant deadline) {
+		Payment payment = new Payment();
+		payment.orderId = orderId;
+		payment.pgAmount = amount;
+		payment.paymentDeadline = deadline;
+		payment.status = PaymentStatus.EXPIRED;
+		return payment;
+	}
 
-		if (paymentAmount.compareTo(BigDecimal.ZERO) < 0) {
-			throw new PaymentException(PaymentErrorCode.INVALID_NEGATIVE_AMOUNT);
+	public void markUnknown() {
+		if (status == PaymentStatus.CONFIRMING) {
+			status = PaymentStatus.UNKNOWN;
 		}
+	}
 
-		if (depositAmount.compareTo(BigDecimal.ZERO) < 0) {
-			throw new PaymentException(PaymentErrorCode.INVALID_NEGATIVE_AMOUNT);
+	public void recordApprovedAt(LocalDateTime approvedAt) {
+		if (approvedAt != null) {
+			this.paidAt = approvedAt;
 		}
 	}
 
 	public boolean isDone() {
-		return this.status == PaymentStatus.PAID;
+		return status == PaymentStatus.PAID;
+	}
+
+	public void beginConfirm(String paymentKey) {
+		if (status == PaymentStatus.READY
+			&& paymentDeadline != null
+			&& !java.time.Instant.now().isBefore(paymentDeadline)) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
+		}
+		if (status != PaymentStatus.READY
+			&& status != PaymentStatus.CONFIRMING
+			&& status != PaymentStatus.UNKNOWN) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
+		}
+		if (paymentKey == null || paymentKey.isBlank()) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_CONFIRM_FAILED);
+		}
+		if (this.paymentKey != null && !this.paymentKey.equals(paymentKey)) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
+		}
+		this.paymentKey = paymentKey;
+		this.status = PaymentStatus.CONFIRMING;
 	}
 
 	public void markDone(String paymentKey) {
+		if (status == PaymentStatus.PAID) {
+			return;
+		}
+		if (status != PaymentStatus.READY
+			&& status != PaymentStatus.CONFIRMING
+			&& status != PaymentStatus.UNKNOWN) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
+		}
 		this.paymentKey = paymentKey;
 		this.status = PaymentStatus.PAID;
-		this.paidAt = LocalDateTime.now();
+		this.paidAt = LocalDateTime.now(java.time.ZoneOffset.UTC);
 	}
 
 	public void markFailed() {
-		if (this.status == PaymentStatus.PAID) {
-			throw new PaymentException(PaymentErrorCode.PAYMENT_ALREADY_COMPLETED);
+		if (status != PaymentStatus.READY
+			&& status != PaymentStatus.CONFIRMING
+			&& status != PaymentStatus.UNKNOWN) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
 		}
-
-		this.status = PaymentStatus.FAILED;
+		status = PaymentStatus.FAILED;
 	}
 
-	public void markCancelled() {
-		if (this.status != PaymentStatus.PAID) {
-			throw new PaymentException(PaymentErrorCode.PAYMENT_NOT_COMPLETED);
+	public void markCancelled(UUID refundId, BigDecimal amount, LocalDateTime cancelledAt) {
+		if (status == PaymentStatus.CANCELLED
+			&& Objects.equals(this.refundId, refundId)
+			&& this.pgCancelledAmount != null
+			&& this.pgCancelledAmount.compareTo(amount) == 0) {
+			return;
 		}
-
+		if (status != PaymentStatus.PAID
+			|| refundId == null
+			|| amount == null
+			|| amount.signum() < 0
+			|| amount.compareTo(pgAmount) > 0) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
+		}
 		this.status = PaymentStatus.CANCELLED;
+		this.refundId = refundId;
+		this.pgCancelledAmount = amount;
+		this.pgCancelledAt =
+			cancelledAt == null ? LocalDateTime.now(java.time.ZoneOffset.UTC) : cancelledAt;
 	}
 
 	public void expire() {
-		if (this.status != PaymentStatus.READY) {
+		if (status != PaymentStatus.READY) {
 			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
 		}
-		this.status = PaymentStatus.EXPIRED;
+		status = PaymentStatus.EXPIRED;
 	}
 }

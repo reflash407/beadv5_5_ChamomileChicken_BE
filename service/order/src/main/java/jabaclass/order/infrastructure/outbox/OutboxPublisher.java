@@ -24,35 +24,39 @@ public class OutboxPublisher {
 	@Scheduled(fixedDelay = 1000)
 	public void publish() {
 		LocalDateTime threshold = LocalDateTime.now().minusMinutes(5);
-		List<OutboxEvent> events =
-			outboxRepository.findProcessableEvents(threshold, 100);
-
-		outboxService.markSending(events);
+		List<OutboxEvent> events = outboxService.claim(threshold, 100);
 
 		for (OutboxEvent event : events) {
 			if (event.isRetryExceeded()) {
 				outboxService.markFailed(event);
-				log.warn("Outbox 재시도 초과. eventId={}, eventType={}", event.getId(), event.getEventType());
+				log.warn(
+					"Outbox 재시도 초과. eventId={}, eventType={}",
+					event.getId(),
+					event.getEventType());
 				continue;
 			}
 
 			try {
-				ProducerRecord<String, String> record = new ProducerRecord<>(
-					event.getEventType().getTopic(),
-					event.getAggregateId(),
-					event.getPayload()
-				);
-				record.headers().add(
-					"eventType",
-					event.getEventType().name().getBytes(StandardCharsets.UTF_8)
-				);
+				ProducerRecord<String, String> record =
+					new ProducerRecord<>(
+						event.getEventType().getTopic(),
+						event.getAggregateId(),
+						event.getPayload());
+				record.headers()
+					.add(
+						"eventType",
+						event.getEventType().name().getBytes(StandardCharsets.UTF_8));
 
 				kafkaTemplate.send(record).get();
 				outboxService.markPublished(event);
 
 			} catch (Exception e) {
-				log.error("Outbox 발행 실패. eventId={}, eventType={}, error={}",
-					event.getId(), event.getEventType(), e.getMessage());
+				log.error(
+					"Outbox 발행 실패. eventId={}, eventType={}, error={}",
+					event.getId(),
+					event.getEventType(),
+					e.getMessage()
+				);
 				outboxService.retry(event);
 			}
 		}

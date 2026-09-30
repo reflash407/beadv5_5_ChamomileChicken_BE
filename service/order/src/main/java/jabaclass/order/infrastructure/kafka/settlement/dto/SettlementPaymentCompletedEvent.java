@@ -11,6 +11,34 @@ public record SettlementPaymentCompletedEvent(
 	UUID sellerId,
 	UUID productId,
 	BigDecimal settlementBaseAmount,
-	LocalDateTime occurredAt
-) {
+	LocalDateTime occurredAt,
+	String sourceOperationId,
+	BigDecimal originalAmount,
+	BigDecimal sellerDiscountAmount,
+	BigDecimal platformDiscountAmount,
+	int quantity) {
+	public SettlementPaymentCompletedEvent(
+		UUID eventId,
+		UUID orderId,
+		UUID paymentId,
+		UUID sellerId,
+		UUID productId,
+		BigDecimal settlementBaseAmount,
+		LocalDateTime occurredAt
+	) {
+		this(
+			eventId,
+			orderId,
+			paymentId,
+			sellerId,
+			productId,
+			settlementBaseAmount,
+			occurredAt,
+			"SALE:" + orderId,
+			settlementBaseAmount,
+			BigDecimal.ZERO,
+			BigDecimal.ZERO,
+			1
+		);
+	}
 }

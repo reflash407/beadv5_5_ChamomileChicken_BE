@@ -1,8 +1,8 @@
 package jabaclass.payment.presentation.dto.response;
 
-import jabaclass.payment.domain.model.DepositPayment;
-
 import java.util.UUID;
+
+import jabaclass.payment.domain.model.DepositPayment;
 
 public record PrepareDepositPaymentResponseDto(
 	UUID depositPaymentsId

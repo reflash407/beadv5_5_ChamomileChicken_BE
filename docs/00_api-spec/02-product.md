@@ -163,7 +163,38 @@
 | DELETE | `/api/v1/products/{productId}/schedules/{scheduleId}` | JWT | 스케줄 삭제 |
 | GET | `/api/v1/products/{productId}/schedules` | 공개 | 스케줄 목록 조회 |
 | GET | `/api/v1/products/{scheduleId}/availability` | 공개 | 잔여 수량 조회 |
+| GET | `/api/v1/products/schedules/{scheduleId}/checkout` | 공개 | 선택 인원의 결제 화면 가격과 좌석 조회 |
 | POST | `/api/v1/products/schedules/{scheduleId}` | Internal | 스케줄 단건 조회 |
+
+---
+
+### GET `/api/v1/products/schedules/{scheduleId}/checkout`
+
+`quantity`에 선택한 인원을 전달한다. 현재 남은 좌석과 판매자·플랫폼 상품 할인을 적용한 가격을 반환한다. 좌석 확보는 최종 주문 요청에서 진행한다. 가격에는 예치금 사용액이 반영되기 전의 금액이 담긴다.
+
+**응답** `200 OK`
+
+```json
+{
+  "productId": "uuid",
+  "sellerId": "uuid",
+  "productName": "클래스",
+  "scheduleId": "uuid",
+  "classStartAt": "2026-12-10T10:00:00",
+  "quantity": 2,
+  "remainingCount": 4,
+  "price": {
+    "unitPrice": 30000,
+    "originalAmount": 60000,
+    "sellerDiscountAmount": 3000,
+    "platformDiscountAmount": 2000,
+    "sellerGrossAmount": 57000,
+    "customerPayableAmount": 55000,
+    "sellerPolicyId": "uuid",
+    "platformPolicyId": "uuid"
+  }
+}
+```
 
 ---
 

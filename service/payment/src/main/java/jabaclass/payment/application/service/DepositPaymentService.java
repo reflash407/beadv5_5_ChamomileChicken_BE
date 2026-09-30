@@ -1,5 +1,8 @@
 package jabaclass.payment.application.service;
 
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import jabaclass.payment.application.port.external.PaymentGatewayPort;
 import jabaclass.payment.application.port.external.UserPort;
 import jabaclass.payment.application.usecase.DepositPaymentUseCase;
@@ -13,9 +16,6 @@ import jabaclass.payment.presentation.dto.response.ConfirmDepositPaymentResponse
 import jabaclass.payment.presentation.dto.response.PrepareDepositPaymentResponseDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor

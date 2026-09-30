@@ -7,14 +7,14 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity
-@Getter
 @NoArgsConstructor
 @Table(name = "product_embeddings")
 public class ProductEmbedding {
+
+	public static final int DIMENSIONS = 768;
 
 	@Id
 	private UUID id;
@@ -33,6 +33,6 @@ public class ProductEmbedding {
 
 	private Integer popularity;
 
-	@Column(columnDefinition = "vector(768)", nullable = false)
+	@Column(columnDefinition = "vector(" + DIMENSIONS + ")", nullable = false)
 	private String embedding;
 }

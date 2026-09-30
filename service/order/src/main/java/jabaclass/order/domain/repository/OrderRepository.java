@@ -1,21 +1,27 @@
 package jabaclass.order.domain.repository;
 
-import jabaclass.order.domain.model.Order;
-import jabaclass.order.domain.model.OrderStatus;
-
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import jabaclass.order.domain.model.Order;
+import jabaclass.order.domain.model.OrderStatus;
+
 public interface OrderRepository {
 
-    Order save(Order order);
+	Optional<Order> findByIdForUpdate(UUID id);
 
-    Optional<Order> findById(UUID orderId);
+	Optional<Order> findByUserIdAndRequestKey(UUID userId, String key);
 
-    List<Order> findAllByIds(List<UUID> orderIds);
+	List<Order> findRecoverable(java.time.Instant now);
 
-    List<Order> findAllByUserId(UUID userId);
+	Order save(Order order);
 
-    List<Order> findAllByUserIdAndStatus(UUID userId, OrderStatus status);
+	Optional<Order> findById(UUID orderId);
+
+	List<Order> findAllByIds(List<UUID> orderIds);
+
+	List<Order> findAllByUserId(UUID userId);
+
+	List<Order> findAllByUserIdAndStatus(UUID userId, OrderStatus status);
 }

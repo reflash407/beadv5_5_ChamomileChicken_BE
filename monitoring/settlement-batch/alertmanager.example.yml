@@ -1,0 +1,22 @@
+templates:
+  - /etc/alertmanager/settlement-batch-slack.tmpl
+
+route:
+  receiver: unmatched
+  routes:
+    - receiver: settlement-batch-slack
+      matchers: ['service="settlement"', 'signal_source="batch_failure_log"']
+      group_by: [environment, alertname, job_name]
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 4h
+
+receivers:
+  - name: unmatched
+  - name: settlement-batch-slack
+    slack_configs:
+      - api_url_file: /run/secrets/settlement_batch_slack_webhook
+        channel: '#batch-alerts'
+        send_resolved: false
+        title: '[정산 배치] {{ .CommonLabels.alertname }}'
+        text: '{{ template "settlement.batch.slack" . }}'

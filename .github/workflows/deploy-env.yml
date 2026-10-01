@@ -333,7 +333,7 @@ jobs:
           fi
 
           if [[ "${{ inputs.apply_common_secret }}" == "true" ]]; then
-            kubectl get secret common-secret -o yaml
+            kubectl get secret common-secret -o name
           fi
 
           case "${{ steps.select_env.outputs.service_name }}" in
@@ -342,7 +342,7 @@ jobs:
                 kubectl get configmap "${{ steps.select_env.outputs.service_name }}-config" -o yaml || true
               fi
               if [[ "${{ inputs.apply_service_secret }}" == "true" ]]; then
-                kubectl get secret "${{ steps.select_env.outputs.service_name }}-secret" -o yaml || true
+                kubectl get secret "${{ steps.select_env.outputs.service_name }}-secret" -o name || true
               fi
               ;;
             all)
@@ -351,7 +351,7 @@ jobs:
                   kubectl get configmap "${service_name}-config" -o yaml || true
                 fi
                 if [[ "${{ inputs.apply_service_secret }}" == "true" ]]; then
-                  kubectl get secret "${service_name}-secret" -o yaml || true
+                  kubectl get secret "${service_name}-secret" -o name || true
                 fi
               done
               ;;

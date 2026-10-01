@@ -17,15 +17,15 @@ spring:
     activate:
       on-profile: prod
   datasource:
-    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:backend5}
-    username: ${POSTGRES_USER:postgres}
-    password: ${POSTGRES_PASSWORD:postgres}
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
       data-source-properties:
         reWriteBatchedInserts: true
-      minimum-idle: 2
-      maximum-pool-size: 4
+      minimum-idle: ${DB_MIN_IDLE:2}
+      maximum-pool-size: ${DB_POOL_SIZE:4}
       connection-timeout: 5000
       idle-timeout: 60000
       max-lifetime: 180000

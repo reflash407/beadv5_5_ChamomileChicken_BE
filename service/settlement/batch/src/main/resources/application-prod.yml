@@ -1,0 +1,4 @@
+spring:
+  data:
+    redis:
+      host: ${APP_REDIS_HOST:redis}

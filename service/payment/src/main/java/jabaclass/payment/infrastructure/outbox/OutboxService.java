@@ -14,6 +14,13 @@ public class OutboxService {
 	private final OutboxRepository outboxRepository;
 
 	@Transactional
+	public List<OutboxEvent> claim(java.time.LocalDateTime threshold, int limit) {
+		List<OutboxEvent> events = outboxRepository.findProcessableEvents(threshold, limit);
+		markSending(events);
+		return events;
+	}
+
+	@Transactional
 	public void markSending(List<OutboxEvent> events) {
 		for (OutboxEvent event : events) {
 			if (!event.isRetryExceeded()) {

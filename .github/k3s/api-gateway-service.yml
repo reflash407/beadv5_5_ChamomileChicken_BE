@@ -37,6 +37,8 @@ spec:
               name: gateway-rules
               readOnly: true
           env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: prod
             - name: TZ
               value: Asia/Seoul
             - name: JAVA_TOOL_OPTIONS

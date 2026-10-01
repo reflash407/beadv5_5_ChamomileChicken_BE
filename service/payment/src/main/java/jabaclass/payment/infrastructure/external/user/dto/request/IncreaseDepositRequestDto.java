@@ -6,4 +6,5 @@ import java.util.UUID;
 public record IncreaseDepositRequestDto(
 	BigDecimal amount,
 	UUID paymentId
-) {}
+) {
+}

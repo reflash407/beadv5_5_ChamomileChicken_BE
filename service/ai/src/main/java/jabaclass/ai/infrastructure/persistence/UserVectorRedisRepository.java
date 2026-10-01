@@ -19,6 +19,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jabaclass.ai.domain.model.UserVector;
 import jabaclass.ai.domain.model.UserVectorProfile;
 import jabaclass.ai.domain.repository.UserVectorCacheRepository;
+import jabaclass.ai.infrastructure.persistence.dto.CachedUserProfile;
 import lombok.RequiredArgsConstructor;
 
 @Repository
@@ -33,12 +34,6 @@ public class UserVectorRedisRepository implements UserVectorCacheRepository {
 
 	private final StringRedisTemplate redisTemplate;
 	private final ObjectMapper objectMapper;
-
-	@Override
-	public UserVector get(UUID userId) {
-		UserVectorProfile profile = getProfile(userId);
-		return profile == null ? null : profile.userVector();
-	}
 
 	@Override
 	public UserVectorProfile getProfile(UUID userId) {
@@ -57,11 +52,6 @@ public class UserVectorRedisRepository implements UserVectorCacheRepository {
 		} catch (JsonProcessingException e) {
 			throw new IllegalStateException("user profile 역직렬화 실패", e);
 		}
-	}
-
-	@Override
-	public void save(UUID userId, UserVector userVector) {
-		saveProfile(userId, new UserVectorProfile(userVector, LocalDateTime.now(), 1));
 	}
 
 	@Override
@@ -116,11 +106,6 @@ public class UserVectorRedisRepository implements UserVectorCacheRepository {
 	}
 
 	@Override
-	public void delete(UUID userId) {
-		redisTemplate.delete(profileKey(userId));
-	}
-
-	@Override
 	public void deleteAllProfiles() {
 		ScanOptions options = ScanOptions.scanOptions()
 			.match(PROFILE_KEY_FORMAT.formatted("*"))
@@ -149,12 +134,5 @@ public class UserVectorRedisRepository implements UserVectorCacheRepository {
 
 	private String excludeKey(UUID userId) {
 		return EXCLUDE_KEY_FORMAT.formatted(userId);
-	}
-
-	private record CachedUserProfile(
-		float[] vector,
-		String lastUpdatedAt,
-		int version
-	) {
 	}
 }

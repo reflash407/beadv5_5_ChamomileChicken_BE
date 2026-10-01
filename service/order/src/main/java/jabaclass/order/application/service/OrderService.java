@@ -1,37 +1,27 @@
 package jabaclass.order.application.service;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import jabaclass.order.application.exception.OrderErrorCode;
-import jabaclass.order.application.port.external.DepositPort;
-import jabaclass.order.application.port.external.PaymentPort;
-import jabaclass.order.application.port.external.ProductPort;
-import jabaclass.order.application.port.internal.OrderUseCase;
-import jabaclass.order.application.service.handler.OrderExpireHandler;
-import jabaclass.order.application.service.handler.OrderPaymentResultHandler;
-import jabaclass.order.application.service.handler.OrderRefundHandler;
 import jabaclass.order.common.error.BusinessException;
+import jabaclass.order.application.exception.OrderErrorCode;
+import jabaclass.order.application.dto.PaymentCompletedEvent;
+import jabaclass.order.application.dto.PaymentRefundCompletedEvent;
+import jabaclass.order.application.port.internal.OrderUseCase;
 import jabaclass.order.domain.model.Order;
+import jabaclass.order.domain.model.OrderRefund;
 import jabaclass.order.domain.model.OrderStatus;
-import jabaclass.order.domain.model.RefundPolicy;
 import jabaclass.order.domain.repository.OrderRepository;
-import jabaclass.order.infrastructure.client.product.dto.ProductReservationResponseDto;
-import jabaclass.order.infrastructure.client.payment.dto.InternalRefundResponseDto;
-import jabaclass.order.infrastructure.kafka.payment.dto.PaymentCompletedEvent;
-import jabaclass.order.infrastructure.kafka.product.dto.OrderReservationReleasedEvent;
-import jabaclass.order.infrastructure.outbox.EventType;
-import jabaclass.order.infrastructure.outbox.OutboxEvent;
-import jabaclass.order.infrastructure.outbox.OutboxRepository;
 import jabaclass.order.presentation.dto.request.CreateOrderRequestDto;
 import jabaclass.order.presentation.dto.request.OrderBulkReadRequestDto;
 import jabaclass.order.presentation.dto.response.CreateOrderResponseDto;
@@ -39,211 +29,160 @@ import jabaclass.order.presentation.dto.response.OrderRefundInfoResponseDto;
 import jabaclass.order.presentation.dto.response.OrderResponseDto;
 import jabaclass.order.presentation.dto.response.OrderSettlementItemResponseDto;
 import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import lombok.extern.slf4j.Slf4j;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class OrderService implements OrderUseCase {
 
+	private static final BigDecimal MAX_PG_AMOUNT = BigDecimal.valueOf(Integer.MAX_VALUE);
+
 	private final OrderRepository orderRepository;
-	private final DepositPort depositClient;
-	private final ProductPort productClient;
-	private final PaymentPort paymentClient;
-	private final OutboxRepository outboxRepository;
-	private final ObjectMapper objectMapper;
-	private final OrderPaymentResultHandler orderPaymentResultHandler;
-	private final OrderExpireHandler orderExpireHandler;
-	private final OrderRefundHandler orderRefundHandler;
+	private final OrderWorkflowStateService orderWorkflowStateService;
+	private final OrderWorkflowService orderWorkflowService;
+	private final OrderRefundService orderRefundService;
 
-	// 주문 생성 (외부 호출 포함 — tx 없음)
 	@Override
-	public CreateOrderResponseDto create(UUID userId, CreateOrderRequestDto requestDto) {
-		validateCreateRequest(requestDto);
+	public CreateOrderResponseDto create(UUID userId, CreateOrderRequestDto request) {
+		if (request == null || request.requestKey() == null || request.requestKey().isBlank()) {
+			throw new BusinessException(OrderErrorCode.ORDER_REQUEST_KEY_REQUIRED);
+		}
+		if (request.couponId() != null) {
+			throw new BusinessException(OrderErrorCode.ORDER_COUPON_UNSUPPORTED);
+		}
+		if (request.expectedPgAmount() == null || request.expectedPgAmount().signum() < 0
+			|| request.expectedPgAmount().stripTrailingZeros().scale() > 0
+			|| request.expectedPgAmount().compareTo(MAX_PG_AMOUNT) > 0) {
+			throw new BusinessException(OrderErrorCode.ORDER_EXPECTED_PG_AMOUNT_INVALID);
+		}
 
-		//재고 차감
-		ProductReservationResponseDto reservation = reserveProduct(userId, requestDto);
-		BigDecimal totalAmount = calculateTotalAmount(reservation.price(), requestDto.quantity());
+		Order order;
 
 		try {
-			//예치금 차감
-			useDeposit(userId, requestDto.depositAmount(), totalAmount);
-		} catch (RuntimeException e) {
-			// 예치금 차감 실패 → 재고 예약 해제 (단순 outbox 저장, save() 자체 @Transactional로 충분)
-			outboxRepository.save(OutboxEvent.create(
-				"ORDER",
-				reservation.productUserId().toString(),
-				EventType.ORDER_RESERVATION_RELEASED,
-				toJson(new OrderReservationReleasedEvent(UUID.randomUUID(), null, reservation.productUserId()))
-			));
-			throw e;
+			order = orderWorkflowStateService.begin(userId, request, fingerprint(request));
+		} catch (DataIntegrityViolationException e) {
+			// 유니크 경합의 롤백 이후 새 트랜잭션에서 기존 주문과 본문을 확인한다.
+			order = orderWorkflowStateService.begin(userId, request, fingerprint(request));
 		}
 
-		Order order = Order.create(
-			requestDto.productScheduleId(),
-			reservation.sellerId(),
-			userId,
-			reservation.productUserId(),
-			requestDto.quantity(),
-			totalAmount
-		);
-		return CreateOrderResponseDto.of(orderRepository.save(order), requestDto.productId(), requestDto.depositAmount());
+		try {
+			order = orderWorkflowService.advance(order);
+		} catch (Exception e) {
+			order = orderWorkflowStateService.retry(order.getId(), e);
+			log.warn("주문 재개 대기 orderId={}", order.getId(), e);
+		}
+
+		return CreateOrderResponseDto.of(order);
 	}
 
-	// [오케스트레이터] @Transactional 없음 — 외부 HTTP 호출(Product, Payment) 포함
-	// Payment 서비스 호출이 동기이므로 PG 환불 실패 시 예외가 여기로 전파 → Order PAID 유지 (보상 불필요)
 	@Override
 	public void refund(UUID userId, UUID orderId) {
-		Order order = orderRepository.findById(orderId)
-			.orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND));
+		orderRefundService.beginCancellation(orderId, userId);
 
-		if (!order.isOwnedBy(userId)) {
-			throw new BusinessException(OrderErrorCode.ORDER_ACCESS_DENIED);
+		try {
+			orderWorkflowService.cancel(orderId);
+		} catch (Exception e) {
+			log.warn("주문 취소 재개 대기 orderId={}", orderId, e);
 		}
-		// PAID 상태 가드 — Eventual Consistency로 인해 결제 직후 이 시점에 아직 PENDING일 수 있음
-		if (order.getStatus() != OrderStatus.PAID) {
-			throw new BusinessException(OrderErrorCode.ORDER_REFUND_NOT_ALLOWED);
-		}
-
-		// Product 서비스에서 스케줄 시작일 조회 → 환불 비율 계산
-		LocalDate startDate = productClient.getScheduleStartDate(order.getProductScheduleId());
-		long days = ChronoUnit.DAYS.between(LocalDate.now(), startDate);
-		BigDecimal refundRate = RefundPolicy.rateOf(days);
-		if (refundRate.signum() == 0) {
-			throw new BusinessException(OrderErrorCode.ORDER_REFUND_POLICY_EXPIRED);
-		}
-
-		// Payment 서비스로 환불 요청 (PG 호출 포함) — 성공 시 예치금 환불 금액 반환
-		// orderId를 PG 멱등키로 사용하므로 타임아웃 후 재시도해도 이중 환불 없음
-		InternalRefundResponseDto refundResponse = paymentClient.refund(orderId, refundRate);
-
-		// Payment 커밋 완료 후 → Order REFUNDED + Outbox 저장 (독립 트랜잭션)
-		orderRefundHandler.onSuccess(orderId, refundResponse);
 	}
 
-	// 조회
-	@Override
 	@Transactional(readOnly = true)
+	@Override
 	public OrderResponseDto getById(UUID userId, UUID orderId) {
-		Order order = orderRepository.findById(orderId)
-			.orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND));
-		if (!order.isOwnedBy(userId)) {
-			throw new BusinessException(OrderErrorCode.ORDER_ACCESS_DENIED);
-		}
-		return OrderResponseDto.from(order);
+		return OrderResponseDto.from(owned(userId, orderId));
 	}
 
-	@Override
 	@Transactional(readOnly = true)
-	public OrderRefundInfoResponseDto getRefundInfo(UUID userId, UUID orderId) {
-		Order order = orderRepository.findById(orderId)
-			.orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND));
-		if (!order.isOwnedBy(userId)) {
-			throw new BusinessException(OrderErrorCode.ORDER_ACCESS_DENIED);
-		}
-		if (order.getStatus() != OrderStatus.REFUNDED) {
-			throw new BusinessException(OrderErrorCode.ORDER_REFUND_NOT_ALLOWED);
-		}
-
-		LocalDate startDate = productClient.getScheduleStartDate(order.getProductScheduleId());
-		return OrderRefundInfoResponseDto.of(startDate, paymentClient.getRefundInfo(orderId));
-	}
-
 	@Override
-	@Transactional(readOnly = true)
 	public List<OrderResponseDto> getOrders(UUID userId, OrderStatus status) {
-		List<Order> orders = (status == null)
+		return (status == null
 			? orderRepository.findAllByUserId(userId)
-			: orderRepository.findAllByUserIdAndStatus(userId, status);
-		return orders.stream().map(OrderResponseDto::from).toList();
+			: orderRepository.findAllByUserIdAndStatus(userId, status))
+			.stream().map(OrderResponseDto::from).toList();
 	}
 
 	@Override
+	public OrderRefundInfoResponseDto getRefundInfo(UUID userId, UUID orderId) {
+		Order order = owned(userId, orderId);
+		OrderRefund cancellation = orderRefundService.cancellation(orderId);
+		LocalDate classDate = cancellation.getClassStartDate();
+
+		return OrderRefundInfoResponseDto.of(classDate, order, cancellation);
+	}
+
 	@Transactional(readOnly = true)
-	public List<OrderSettlementItemResponseDto> getOrdersByIds(OrderBulkReadRequestDto requestDto) {
-		if (requestDto == null || requestDto.orderIds() == null || requestDto.orderIds().isEmpty()) {
+	@Override
+	public List<OrderSettlementItemResponseDto> getOrdersByIds(OrderBulkReadRequestDto request) {
+		if (request == null || request.orderIds() == null || request.orderIds().isEmpty()) {
 			return List.of();
 		}
-		List<UUID> distinctIds = requestDto.orderIds().stream().distinct().toList();
-		Map<UUID, Order> orderMap = orderRepository.findAllByIds(distinctIds).stream()
-			.collect(Collectors.toMap(Order::getId, Function.identity()));
-		return distinctIds.stream()
-			.map(orderMap::get)
-			.filter(Objects::nonNull)
+
+		return orderRepository.findAllByIds(request.orderIds().stream().distinct().toList()).stream()
 			.map(OrderSettlementItemResponseDto::from)
 			.toList();
 	}
 
-	// 주문 상태 변경
 	@Override
-	@Transactional(readOnly = true)
-	public boolean validatePaymentAmount(UUID orderId, BigDecimal amount) {
-		return orderRepository.findById(orderId)
-			.orElseThrow(() -> new BusinessException(OrderErrorCode.ORDER_NOT_FOUND))
-			.isPaymentAmountValid(amount);
+	public boolean validatePaymentAmount(
+		UUID orderId,
+		UUID payment,
+		UUID userId,
+		BigDecimal amount
+	) {
+		return orderWorkflowStateService.get(orderId).canConfirm(payment, userId, amount);
 	}
 
 	@Override
 	public void completePayment(PaymentCompletedEvent event) {
-		orderPaymentResultHandler.onSuccess(event);
+		orderWorkflowStateService.success(event);
 	}
 
 	@Override
-	public void failPayment(UUID eventId, UUID orderId, BigDecimal depositAmount) {
-		orderPaymentResultHandler.onFailed(eventId, orderId, depositAmount);
+	public void completeRefund(PaymentRefundCompletedEvent event) {
+		orderRefundService.refundConfirmed(event);
 	}
 
 	@Override
-	public void expireOrder(UUID eventId, UUID orderId, BigDecimal depositAmount) {
-		orderExpireHandler.expire(eventId, orderId, depositAmount);
+	public void failPayment(UUID event, UUID orderId, UUID payment) {
+		orderWorkflowStateService.compensateEvent(event, orderId, payment, false);
 	}
 
-	private ProductReservationResponseDto reserveProduct(UUID userId, CreateOrderRequestDto requestDto) {
-		ProductReservationResponseDto response = productClient.reserve(
-			requestDto.productScheduleId(),
-			userId,
-			requestDto.quantity(),
-			requestDto.productPrice()
-		);
-		if (response == null || !response.isOk() || response.productUserId() == null || response.sellerId() == null) {
-			throw new BusinessException(OrderErrorCode.ORDER_PRODUCT_NOT_AVAILABLE);
-		}
-		return response;
+	@Override
+	public void expireOrder(UUID event, UUID orderId, UUID payment) {
+		orderWorkflowStateService.compensateEvent(event, orderId, payment, true);
 	}
 
-	private void useDeposit(UUID userId, BigDecimal depositAmount, BigDecimal totalAmount) {
-		if (depositAmount.compareTo(totalAmount) > 0) {
-			throw new BusinessException(OrderErrorCode.ORDER_DEPOSIT_AMOUNT_EXCEEDS_PRICE);
+	private Order owned(UUID userId, UUID orderId) {
+		Order order = orderWorkflowStateService.get(orderId);
+		if (!order.isOwnedBy(userId)) {
+			throw new BusinessException(OrderErrorCode.ORDER_ACCESS_DENIED);
 		}
-		if (depositAmount.signum() == 0) {
-			return;
-		}
-		if (!depositClient.validateAndUse(userId, depositAmount)) {
-			throw new BusinessException(OrderErrorCode.ORDER_DEPOSIT_NOT_AVAILABLE);
-		}
+
+		return order;
 	}
 
-	private void validateCreateRequest(CreateOrderRequestDto requestDto) {
-		if (requestDto.quantity() == null || requestDto.quantity() <= 0) {
-			throw new BusinessException(OrderErrorCode.ORDER_QUANTITY_INVALID);
-		}
-		if (requestDto.depositAmount() == null || requestDto.depositAmount().signum() < 0) {
-			throw new BusinessException(OrderErrorCode.ORDER_DEPOSIT_AMOUNT_INVALID);
-		}
-		if (requestDto.productPrice() == null || requestDto.productPrice().signum() < 0) {
-			throw new BusinessException(OrderErrorCode.ORDER_PRODUCT_PRICE_INVALID);
-		}
-	}
-
-	private BigDecimal calculateTotalAmount(BigDecimal unitPrice, Integer quantity) {
-		return unitPrice.multiply(BigDecimal.valueOf(quantity));
-	}
-
-	private String toJson(Object obj) {
+	private String fingerprint(CreateOrderRequestDto request) {
 		try {
-			return objectMapper.writeValueAsString(obj);
-		} catch (Exception e) {
-			throw new RuntimeException("Outbox 직렬화 실패", e);
+			String value =
+				request.productId()
+					+ ":"
+					+ request.productScheduleId()
+					+ ":"
+					+ request.quantity()
+					+ ":"
+					+ request.productPrice().stripTrailingZeros().toPlainString()
+					+ ":"
+					+ request.depositAmount().stripTrailingZeros().toPlainString()
+					+ ":"
+					+ (request.paymentMethod() == null ? "TOSS" : request.paymentMethod());
+
+			return HexFormat.of()
+				.formatHex(
+					MessageDigest.getInstance("SHA-256")
+						.digest(value.getBytes(StandardCharsets.UTF_8)));
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException(e);
 		}
 	}
 }

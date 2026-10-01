@@ -1,0 +1,35 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: settlement-batch-
+  labels:
+    app: settlement-batch
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: settlement-batch
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: settlement-batch
+          image: ${SETTLEMENT_BATCH_IMAGE}
+          args:
+            - "--settlement.batch.job=${SETTLEMENT_JOB}"
+            - "--settlement.batch.month=${SETTLEMENT_MONTH}"
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: prod,redis-aggregation
+            - name: TZ
+              value: Asia/Seoul
+            - name: DB_POOL_SIZE
+              value: "8"
+          envFrom:
+            - configMapRef:
+                name: common-config
+            - configMapRef:
+                name: settlement-config
+            - secretRef:
+                name: settlement-secret

@@ -6,8 +6,8 @@ import org.springframework.http.ResponseEntity;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jabaclass.ai.application.dto.RecommendationResponseDto;
 import jabaclass.ai.common.auth.CurrentUser;
-import jabaclass.ai.presentation.dto.response.RecommendationResponseDto;
 
 @Tag(name = "Recommendation", description = "추천 API")
 public interface RecommendationApi {

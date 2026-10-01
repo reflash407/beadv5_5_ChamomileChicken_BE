@@ -11,6 +11,8 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 
 import jabaclass.product.application.exception.AuthErrorCode;
 import jabaclass.product.application.exception.AuthException;
+import jabaclass.product.common.exception.BusinessException;
+import jabaclass.product.common.exception.CommonErrorCode;
 import jakarta.servlet.http.HttpServletRequest;
 
 @Component
@@ -42,6 +44,10 @@ public class CurrentUserArgumentResolver implements HandlerMethodArgumentResolve
 			}
 			throw new AuthException(AuthErrorCode.INVALID_REQUEST);
 		}
-		return UUID.fromString(userId);
+		try {
+			return UUID.fromString(userId);
+		} catch (IllegalArgumentException exception) {
+			throw new BusinessException(CommonErrorCode.INVALID_PARAMETER);
+		}
 	}
 }

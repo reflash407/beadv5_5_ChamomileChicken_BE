@@ -23,6 +23,16 @@ public class ScheduleRepositoryAdapter implements ScheduleRepository {
 	private final ScheduleJpaRepository scheduleJpaRepository;
 
 	@Override
+	public Optional<Schedule> findByIdWithLock(UUID scheduleId) {
+		return scheduleJpaRepository.findByIdWithLock(scheduleId);
+	}
+
+	@Override
+	public int restoreReservationCapacity(UUID scheduleId, int quantity) {
+		return scheduleJpaRepository.restoreReservationCapacity(scheduleId, quantity);
+	}
+
+	@Override
 	public Schedule save(Schedule schedule) {
 		return scheduleJpaRepository.save(schedule);
 	}
@@ -32,8 +42,14 @@ public class ScheduleRepositoryAdapter implements ScheduleRepository {
 		@Param("productId") UUID productId,
 		@Param("scheduleDt") LocalDate scheduleDt,
 		@Param("startTime") LocalTime startTime,
-		@Param("endTime") LocalTime endTime) {
-		return scheduleJpaRepository.findConflictSchedules(productId, scheduleDt, startTime, endTime);
+		@Param("endTime") LocalTime endTime
+	) {
+		return scheduleJpaRepository.findConflictSchedules(
+			productId,
+			scheduleDt,
+			startTime,
+			endTime
+		);
 	}
 
 	@Override
@@ -42,8 +58,15 @@ public class ScheduleRepositoryAdapter implements ScheduleRepository {
 		@Param("scheduleDt") LocalDate scheduleDt,
 		@Param("startTime") LocalTime startTime,
 		@Param("endTime") LocalTime endTime,
-		@Param("id") UUID id) {
-		return scheduleJpaRepository.findConflictSchedulesNoId(productId, scheduleDt, startTime, endTime, id);
+		@Param("id") UUID id
+	) {
+		return scheduleJpaRepository.findConflictSchedulesNoId(
+			productId,
+			scheduleDt,
+			startTime,
+			endTime,
+			id
+		);
 	}
 
 	@Override

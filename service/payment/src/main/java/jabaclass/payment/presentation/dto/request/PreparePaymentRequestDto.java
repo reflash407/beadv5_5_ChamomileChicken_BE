@@ -6,11 +6,16 @@ import java.util.UUID;
 import jabaclass.payment.domain.model.PaymentMethod;
 
 public record PreparePaymentRequestDto(
-	UUID productId,
 	UUID orderId,
-	UUID userId,
+	BigDecimal pgAmount,
 	PaymentMethod paymentMethod,
-	BigDecimal paymentAmount,
-	BigDecimal depositAmount
-) {
+	java.time.Instant paymentDeadline) {
+	public PreparePaymentRequestDto(UUID orderId, BigDecimal pgAmount, PaymentMethod method) {
+		this(
+			orderId,
+			pgAmount,
+			method,
+			null
+		);
+	}
 }

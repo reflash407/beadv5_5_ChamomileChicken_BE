@@ -19,16 +19,30 @@ import jabaclass.product.domain.model.status.ReservedStatus;
 import jakarta.persistence.LockModeType;
 
 public interface ScheduleJpaRepository extends JpaRepository<Schedule, UUID> {
+	/** 원예약의 상태 전이가 중복 반환을 막으므로 현재 상품의 변경된 정원으로 반환을 제한하지 않는다. */
+	@Modifying
+	@Query(
+		"update Schedule s set s.capacity=s.capacity+:quantity, s.status=case when"
+			+ " s.status=jabaclass.product.domain.model.status.ReservedStatus.FULL then"
+			+ " jabaclass.product.domain.model.status.ReservedStatus.AVAILABLE else s.status"
+			+ " end where s.id=:scheduleId")
+	int restoreReservationCapacity(
+		@Param("scheduleId") UUID scheduleId, @Param("quantity") int quantity);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
-	@Query("""
-		    SELECT s 
-		    FROM Schedule s
-		    WHERE s.productId = :productId
-		      AND s.scheduleDt = :scheduleDt
-		      AND s.startTime < :endTime
-		      AND s.endTime > :startTime
-		""")
+	@Query("select s from Schedule s where s.id = :id")
+	Optional<Schedule> findByIdWithLock(@Param("id") UUID id);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query(
+		"""
+			    SELECT s
+			    FROM Schedule s
+			    WHERE s.productId = :productId
+			      AND s.scheduleDt = :scheduleDt
+			      AND s.startTime < :endTime
+			      AND s.endTime > :startTime
+			""")
 	List<Schedule> findConflictSchedules(
 		@Param("productId") UUID productId,
 		@Param("scheduleDt") LocalDate scheduleDt,
@@ -37,15 +51,16 @@ public interface ScheduleJpaRepository extends JpaRepository<Schedule, UUID> {
 	);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
-	@Query("""
-		    SELECT s 
-		    FROM Schedule s
-		    WHERE s.productId = :productId
-		      AND s.scheduleDt = :scheduleDt
-		      AND s.startTime < :endTime
-		      AND s.endTime > :startTime
-			  AND s.id != :id
-		""")
+	@Query(
+		"""
+			    SELECT s
+			    FROM Schedule s
+			    WHERE s.productId = :productId
+			      AND s.scheduleDt = :scheduleDt
+			      AND s.startTime < :endTime
+			      AND s.endTime > :startTime
+			      AND s.id != :id
+			""")
 	List<Schedule> findConflictSchedulesNoId(
 		@Param("productId") UUID productId,
 		@Param("scheduleDt") LocalDate scheduleDt,
@@ -60,85 +75,85 @@ public interface ScheduleJpaRepository extends JpaRepository<Schedule, UUID> {
 
 	// 2026-04-09 추가, 재고 검증 및 재고 차감, 상태값 변경
 	@Modifying
-	@Query("""
-			UPDATE Schedule s
-		 		SET s.capacity = s.capacity - :quantity,
-		     		s.status = CASE
-		         WHEN s.capacity - :quantity = 0 THEN 'FULL'
-		         ELSE s.status
-		     	END
-		 		WHERE s.id = :scheduleId
-		   	AND s.capacity >= :quantity
-		""")
+	@Query(
+		"""
+			    UPDATE Schedule s
+			        SET s.capacity = s.capacity - :quantity,
+			            s.status = CASE
+			         WHEN s.capacity - :quantity = 0 THEN 'FULL'
+			         ELSE s.status
+			        END
+			        WHERE s.id = :scheduleId
+			    AND s.capacity >= :quantity
+			""")
 	int verification(@Param("quantity") int quantity, @Param("scheduleId") UUID scheduleId);
 
 	// 2026-04-09 상태값 변경
 	@Modifying
-	@Query("""
-			update ProductUser u set u.status = :status
-			where u.id = :productUserId 
-					and u.status in :conditionStatus
-		""")
-	int updateStatus(@Param("productUserId") UUID productUserId,
+	@Query(
+		"""
+			    update ProductUser u set u.status = :status
+			    where u.id = :productUserId
+			            and u.status in :conditionStatus
+			""")
+	int updateStatus(
+		@Param("productUserId") UUID productUserId,
 		@Param("status") ReservationStatus status,
-		@Param("conditionStatus") List<ReservationStatus> conditionStatus
-	);
+		@Param("conditionStatus") List<ReservationStatus> conditionStatus);
 
 	// 2026-04-16 멱등성 체크 및 선점
 	@Modifying
-	@Query("""
-		   UPDATE ProductUser pu
-		      SET pu.restoreStatus = 1
-		    WHERE pu.id = :productUserId
-			  AND pu.status IN ('RESERVED', 'CONFIRMED')
-			  AND pu.restoreStatus = 0
-		""")
-	int claimRestore(
-		@Param("productUserId") UUID productUserId
-	);
+	@Query(
+		"""
+			   UPDATE ProductUser pu
+			      SET pu.restoreStatus = 1
+			    WHERE pu.id = :productUserId
+			      AND pu.status IN ('RESERVED', 'CONFIRMED')
+			      AND pu.restoreStatus = 0
+			""")
+	int claimRestore(@Param("productUserId") UUID productUserId);
 
 	// 2026-04-09 재고 복구
 	@Modifying
-	@Query("""
-		    UPDATE Schedule s
-		       SET s.capacity = s.capacity + :quantity
-		     WHERE s.id = :scheduleId
-		       AND s.capacity + :quantity <= :maxCapacity
-		""")
+	@Query(
+		"""
+			    UPDATE Schedule s
+			       SET s.capacity = s.capacity + :quantity
+			     WHERE s.id = :scheduleId
+			       AND s.capacity + :quantity <= :maxCapacity
+			""")
 	int restoreCapacity(
 		@Param("scheduleId") UUID scheduleId,
 		@Param("quantity") int quantity,
-		@Param("maxCapacity") int maxCapacity
-	);
+		@Param("maxCapacity") int maxCapacity);
 
 	// 2026-04-16 멱등성 체크 및 선점
 	@Modifying
-	@Query("""
-		   UPDATE ProductUser pu
-		      SET pu.restoreStatus = 0
-		    WHERE pu.id = :productUserId
-			  AND pu.restoreStatus = 1
-		""")
-	int restoreStatus(
-		@Param("productUserId") UUID productUserId
-	);
+	@Query(
+		"""
+			   UPDATE ProductUser pu
+			      SET pu.restoreStatus = 0
+			    WHERE pu.id = :productUserId
+			      AND pu.restoreStatus = 1
+			""")
+	int restoreStatus(@Param("productUserId") UUID productUserId);
 
 	/*
 	 * 날짜 마감 스케줄러 돌리는 구간
 	 *
 	 *  */
 	// 사이즈를 가져와 날짜 마감 시킬 아이디 가져오기
-	@Query("""
-		    select s.id
-		    from Schedule s
-		    where s.scheduleDt < :today
-		      and s.status not in (:status)
-		""")
+	@Query(
+		"""
+			    select s.id
+			    from Schedule s
+			    where s.scheduleDt < :today
+			      and s.status not in (:status)
+			""")
 	List<UUID> findClosableIds(
 		@Param("today") LocalDate today,
 		@Param("status") ReservedStatus status,
-		Pageable pageable
-	);
+		Pageable pageable);
 
 	/*
 	 * @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -147,22 +162,23 @@ public interface ScheduleJpaRepository extends JpaRepository<Schedule, UUID> {
 	 * 메모리 방지용으로 설정
 	 * */
 	@Modifying(clearAutomatically = true, flushAutomatically = true)
-	@Query("""
-		    update Schedule s
-		       set s.status = :closedStatus
-		     where s.id in (:ids)
-		       and s.status in (:status)
-		""")
+	@Query(
+		"""
+			    update Schedule s
+			       set s.status = :closedStatus
+			     where s.id in (:ids)
+			       and s.status in (:status)
+			""")
 	int bulkClose(
 		@Param("ids") List<UUID> ids,
 		@Param("status") List<ReservedStatus> status,
-		@Param("closedStatus") ReservedStatus closedStatus
-	);
+		@Param("closedStatus") ReservedStatus closedStatus);
 
 	List<Schedule> findAllByIdInAndDeleteDtIsNull(List<UUID> ids);
 
 	@Modifying(clearAutomatically = true, flushAutomatically = true)
-	@Query("UPDATE Schedule s SET s.deleteDt = CURRENT_TIMESTAMP WHERE s.productId = :productId AND s.deleteDt IS NULL")
+	@Query(
+		"UPDATE Schedule s SET s.deleteDt = CURRENT_TIMESTAMP WHERE s.productId = :productId"
+			+ " AND s.deleteDt IS NULL")
 	int softDeleteByProductId(@Param("productId") UUID productId);
-
 }

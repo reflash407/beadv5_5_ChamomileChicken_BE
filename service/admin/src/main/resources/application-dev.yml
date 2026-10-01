@@ -1,0 +1,21 @@
+datasource:
+  jdbc-url: ${DB_URL:jdbc:postgresql://localhost:5432/admindb}
+  username: ${DB_USER:admin_app}
+  password: ${DB_PASSWORD:local-admin-db}
+  maximum-pool-size: ${DB_POOL_SIZE:5}
+  minimum-idle: 1
+
+jpa:
+  ddl-auto: ${DB_DDL_AUTO:validate}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

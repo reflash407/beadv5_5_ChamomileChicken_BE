@@ -1,206 +1,242 @@
 package jabaclass.payment;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.lenient;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.web.client.ResourceAccessException;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
+import jabaclass.payment.application.port.external.GatewayCancellationResult;
+import jabaclass.payment.application.port.external.GatewayPaymentResult;
 import jabaclass.payment.application.port.external.OrderPort;
+import jabaclass.payment.application.port.external.PaymentEventPort;
 import jabaclass.payment.application.port.external.PaymentGatewayPort;
+import jabaclass.payment.application.service.PaymentReconciliationService;
+import jabaclass.payment.application.service.PaymentCancellationService;
 import jabaclass.payment.application.service.PaymentService;
 import jabaclass.payment.application.service.handler.PaymentConfirmHandler;
-import jabaclass.payment.application.service.handler.PaymentRefundHandler;
-import jabaclass.payment.common.error.PaymentErrorCode;
-import jabaclass.payment.common.error.PaymentException;
+import jabaclass.payment.application.service.handler.PaymentCancellationHandler;
 import jabaclass.payment.domain.model.Payment;
 import jabaclass.payment.domain.model.PaymentMethod;
+import jabaclass.payment.domain.model.PaymentStatus;
+import jabaclass.payment.domain.model.PaymentCancellation;
+import jabaclass.payment.domain.model.PaymentCancellationStatus;
 import jabaclass.payment.domain.repository.PaymentRepository;
-import jabaclass.payment.domain.repository.RefundRepository;
+import jabaclass.payment.domain.repository.PaymentCancellationRepository;
 import jabaclass.payment.infrastructure.outbox.OutboxRepository;
+import jabaclass.payment.infrastructure.outbox.PaymentEventAdapter;
 import jabaclass.payment.presentation.dto.request.InternalRefundRequestDto;
 import jabaclass.payment.presentation.dto.response.InternalRefundResponseDto;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentRefundTest {
-
 	@Mock
-	private PaymentRepository paymentRepository;
-
+	PaymentRepository paymentRepository;
 	@Mock
-	private RefundRepository refundRepository;
-
+	PaymentCancellationRepository paymentCancellationRepository;
 	@Mock
-	private PaymentGatewayPort paymentGatewayPort;
-
+	PaymentGatewayPort gateway;
 	@Mock
-	private OrderPort orderPort;
-
+	OrderPort orderPort;
 	@Mock
-	private OutboxRepository outboxRepository;
-
+	OutboxRepository outboxRepository;
 	@Mock
-	private PaymentConfirmHandler paymentConfirmHandler;
-
-	@Mock
-	private PaymentRefundHandler paymentRefundHandler;
-
-	private PaymentService paymentService;
-
-	private static final BigDecimal FULL_REFUND_RATE = BigDecimal.ONE;
+	PaymentConfirmHandler confirmHandler;
+	PaymentService service;
 
 	@BeforeEach
 	void setUp() {
-		paymentService = new PaymentService(
+		PaymentEventPort events = new PaymentEventAdapter(outboxRepository,
+			new ObjectMapper().findAndRegisterModules());
+		PaymentCancellationHandler handler = new PaymentCancellationHandler(paymentRepository, paymentCancellationRepository, events);
+		service = new PaymentService(
 			paymentRepository,
-			refundRepository,
-			paymentGatewayPort,
+			gateway,
 			orderPort,
-			outboxRepository,
-			paymentConfirmHandler,
-			paymentRefundHandler,
-			new ObjectMapper().registerModule(new JavaTimeModule())
+			events,
+			confirmHandler,
+			new PaymentCancellationService(paymentRepository, gateway, handler),
+			new PaymentReconciliationService(paymentRepository, gateway, confirmHandler)
 		);
-
-		lenient().when(outboxRepository.save(any()))
-			.thenAnswer(invocation -> invocation.getArgument(0));
 	}
 
 	@Test
-	void refundByOrder_결제가없으면_예외() {
+	void cancellationCreatesRefundInPaymentServiceAndCallsPgWithRefundId() {
 		UUID orderId = UUID.randomUUID();
-		when(paymentRepository.findByOrderId(orderId)).thenReturn(Optional.empty());
+		UUID cancellationId = UUID.randomUUID();
+		Payment payment = paidPayment(orderId, new BigDecimal("10000"));
+		AtomicReference<PaymentCancellation> stored = stubCancellationStorage(orderId);
+		given(gateway.lookup("key")).willAnswer(invocation -> gatewayResult(payment, stored.get()));
 
-		PaymentException exception = assertThrows(
-			PaymentException.class,
-			() -> paymentService.refundByOrder(new InternalRefundRequestDto(orderId, FULL_REFUND_RATE))
-		);
+		InternalRefundResponseDto result =
+			service.cancel(
+				new InternalRefundRequestDto(
+					orderId,
+					payment.getId(),
+					new BigDecimal("8000"),
+					cancellationId
+				));
 
-		assertEquals(PaymentErrorCode.PAYMENT_NOT_FOUND, exception.getErrorCode());
-		verify(paymentRefundHandler, never()).onSuccess(any(), any());
+		assertThat(result.refundId()).isEqualTo(stored.get().getId());
+		assertThat(stored.get().getStatus()).isEqualTo(PaymentCancellationStatus.COMPLETED);
+		assertThat(payment.getStatus()).isEqualTo(PaymentStatus.CANCELLED);
+		InternalRefundResponseDto retry =
+			service.cancel(
+				new InternalRefundRequestDto(
+					orderId,
+					payment.getId(),
+					new BigDecimal("8000"),
+					cancellationId
+				));
+		assertThat(retry.refundId()).isEqualTo(result.refundId());
+		then(gateway).should().refund("key", 8000, stored.get().getId().toString());
+		then(outboxRepository).should().save(org.mockito.ArgumentMatchers.argThat(e ->
+			e.getEventType() == jabaclass.payment.infrastructure.outbox.EventType.PAYMENT_REFUND_COMPLETED
+				&& e.getPayload().contains(cancellationId.toString())
+				&& e.getPayload().contains("8000")
+				&& !e.getPayload().contains("deposit")));
 	}
 
 	@Test
-	void refundByOrder_완료되지않은결제면_예외() {
+	void zeroPgCancellationCreatesRefundWithoutPgCall() {
 		UUID orderId = UUID.randomUUID();
-		Payment payment = createPayment(orderId, BigDecimal.valueOf(10000), BigDecimal.ZERO);
-		assignPaymentId(payment);
-		when(paymentRepository.findByOrderId(orderId)).thenReturn(Optional.of(payment));
+		UUID cancellationId = UUID.randomUUID();
+		Payment payment = paidPayment(orderId, BigDecimal.ZERO);
+		AtomicReference<PaymentCancellation> stored = stubCancellationStorage(orderId);
 
-		PaymentException exception = assertThrows(
-			PaymentException.class,
-			() -> paymentService.refundByOrder(new InternalRefundRequestDto(orderId, FULL_REFUND_RATE))
-		);
+		InternalRefundResponseDto result =
+			service.cancel(
+				new InternalRefundRequestDto(
+					orderId,
+					payment.getId(),
+					BigDecimal.ZERO,
+					cancellationId
+				));
 
-		assertEquals(PaymentErrorCode.PAYMENT_NOT_COMPLETED, exception.getErrorCode());
-		verify(paymentRefundHandler, never()).onSuccess(any(), any());
+		assertThat(result.refundId()).isEqualTo(stored.get().getId());
+		assertThat(stored.get().getStatus()).isEqualTo(PaymentCancellationStatus.COMPLETED);
+		then(gateway).shouldHaveNoInteractions();
+		then(outboxRepository).should().save(org.mockito.ArgumentMatchers.argThat(e ->
+			e.getEventType() == jabaclass.payment.infrastructure.outbox.EventType.PAYMENT_REFUND_COMPLETED));
 	}
 
 	@Test
-	void refundByOrder_일반결제_성공시_PG호출후_핸들러위임() {
+	void lostResponseWithNoObservedCancellationReplaysTheSameRequest() {
 		UUID orderId = UUID.randomUUID();
-		Payment payment = createPayment(orderId, BigDecimal.valueOf(10000), BigDecimal.ZERO);
-		assignPaymentId(payment);
-		payment.markDone("pay-key");
-		InternalRefundResponseDto refundResponse = refundResponse(payment.getId(), payment.getProductId(), BigDecimal.ZERO);
-		when(paymentRepository.findByOrderId(orderId)).thenReturn(Optional.of(payment));
-		when(paymentRefundHandler.onSuccess(payment.getId(), FULL_REFUND_RATE)).thenReturn(refundResponse);
-
-		InternalRefundResponseDto response = paymentService.refundByOrder(
-			new InternalRefundRequestDto(orderId, FULL_REFUND_RATE)
+		BigDecimal amount = new BigDecimal("8000");
+		Payment payment = paidPayment(orderId, new BigDecimal("10000"));
+		AtomicReference<PaymentCancellation> stored = stubCancellationStorage(orderId);
+		InternalRefundRequestDto request = new InternalRefundRequestDto(
+			orderId, payment.getId(), amount, UUID.randomUUID()
 		);
+		willThrow(new ResourceAccessException("response lost")).willDoNothing()
+			.given(gateway).refund(anyString(), anyInt(), anyString());
+		given(gateway.lookup("key"))
+			.willReturn(gatewayResult(payment, null))
+			.willAnswer(invocation -> gatewayResult(payment, stored.get()));
 
-		// PG 환불 호출 시 orderId를 멱등키로 전달
-		verify(paymentGatewayPort).refund(eq("pay-key"), eq(10000), eq(orderId.toString()));
-		verify(paymentRefundHandler).onSuccess(payment.getId(), FULL_REFUND_RATE);
-		assertEquals(refundResponse, response);
+		InternalRefundResponseDto first = service.cancel(request);
+		InternalRefundResponseDto resumed = service.cancel(request);
+
+		assertThat(first.status()).isEqualTo("UNKNOWN");
+		assertThat(resumed.refundId()).isEqualTo(first.refundId());
+		assertThat(stored.get().getStatus()).isEqualTo(PaymentCancellationStatus.COMPLETED);
+		then(gateway).should(times(2)).refund("key", 8000, first.refundId().toString());
 	}
 
-	@Test
-	void refundByOrder_예치금전액결제_PG호출없이_핸들러위임() {
+	@ParameterizedTest
+	@EnumSource(value = PaymentCancellationStatus.class, names = {"PENDING", "UNKNOWN"})
+	void expiredCancellationLooksUpWithoutSendingAnotherPost(PaymentCancellationStatus status) {
 		UUID orderId = UUID.randomUUID();
-		Payment payment = createPayment(orderId, BigDecimal.ZERO, BigDecimal.valueOf(10000));
-		assignPaymentId(payment);
-		payment.markDone("DEPOSIT_ONLY");
-		InternalRefundResponseDto refundResponse = refundResponse(
-			payment.getId(),
-			payment.getProductId(),
-			BigDecimal.valueOf(10000)
+		Payment payment = paidPayment(orderId, new BigDecimal("10000"));
+		UUID orderRefundId = UUID.randomUUID();
+		PaymentCancellation cancellation = PaymentCancellation.create(
+			orderId, payment.getId(), new BigDecimal("8000")
 		);
-		when(paymentRepository.findByOrderId(orderId)).thenReturn(Optional.of(payment));
-		when(paymentRefundHandler.onSuccess(payment.getId(), FULL_REFUND_RATE)).thenReturn(refundResponse);
-
-		InternalRefundResponseDto response = paymentService.refundByOrder(
-			new InternalRefundRequestDto(orderId, FULL_REFUND_RATE)
+		cancellation.linkOrderRefund(orderRefundId);
+		ReflectionTestUtils.setField(cancellation, "status", status);
+		ReflectionTestUtils.setField(cancellation, "sendUntil", Instant.now().minusSeconds(1));
+		stubCancellationLookup(orderId, new AtomicReference<>(cancellation));
+		InternalRefundRequestDto request = new InternalRefundRequestDto(
+			orderId, payment.getId(), cancellation.getPgRefundAmount(), orderRefundId
 		);
+		given(gateway.lookup("key"))
+			.willReturn(gatewayResult(payment, null), gatewayResult(payment, cancellation));
 
-		// paymentAmount == 0 이므로 PG 호출 없음
-		verify(paymentGatewayPort, never()).refund(any(), any(Integer.class), any());
-		verify(paymentRefundHandler).onSuccess(payment.getId(), FULL_REFUND_RATE);
-		assertEquals(refundResponse, response);
+		assertThat(service.cancel(request).status()).isEqualTo("UNKNOWN");
+		assertThat(service.cancel(request).refundId()).isEqualTo(cancellation.getId());
+
+		assertThat(cancellation.getStatus()).isEqualTo(PaymentCancellationStatus.COMPLETED);
+		then(gateway).should(times(2)).lookup("key");
+		then(gateway).should(never()).refund(anyString(), anyInt(), anyString());
 	}
 
-	@Test
-	void refundByOrder_PG실패면_REFUND_FAILED예외() {
-		UUID orderId = UUID.randomUUID();
-		Payment payment = createPayment(orderId, BigDecimal.valueOf(10000), BigDecimal.ZERO);
-		assignPaymentId(payment);
-		payment.markDone("pay-key");
-		when(paymentRepository.findByOrderId(orderId)).thenReturn(Optional.of(payment));
-		doThrow(new RuntimeException("pg error"))
-			.when(paymentGatewayPort).refund(any(), any(Integer.class), any());
-
-		PaymentException exception = assertThrows(
-			PaymentException.class,
-			() -> paymentService.refundByOrder(new InternalRefundRequestDto(orderId, FULL_REFUND_RATE))
+	private GatewayPaymentResult gatewayResult(Payment payment, PaymentCancellation cancellation) {
+		List<GatewayCancellationResult> cancellations = cancellation == null ? List.of() : List.of(
+			new GatewayCancellationResult(
+				"pg-cancel", "order refund:" + cancellation.getId(), "DONE",
+				cancellation.getPgRefundAmount(), LocalDateTime.now()
+			)
 		);
-
-		assertEquals(PaymentErrorCode.PAYMENT_REFUND_FAILED, exception.getErrorCode());
-		verify(paymentRefundHandler, never()).onSuccess(any(), any());
-	}
-
-	private Payment createPayment(UUID orderId, BigDecimal paymentAmount, BigDecimal depositAmount) {
-		return Payment.create(
-			UUID.randomUUID(),
-			UUID.randomUUID(),
-			orderId,
-			PaymentMethod.TOSS,
-			paymentAmount,
-			depositAmount
+		return new GatewayPaymentResult(
+			payment.getOrderId().toString(), "key", "PARTIAL_CANCELED",
+			payment.getPgAmount(), LocalDateTime.now(), cancellations
 		);
 	}
 
-	private void assignPaymentId(Payment payment) {
+	private Payment paidPayment(UUID orderId, BigDecimal amount) {
+		Payment payment =
+			Payment.create(orderId, amount.signum() == 0 ? null : PaymentMethod.TOSS, amount);
 		ReflectionTestUtils.setField(payment, "id", UUID.randomUUID());
+		if (amount.signum() > 0) {
+			payment.markDone("key");
+		}
+		given(paymentRepository.findById(payment.getId())).willReturn(Optional.of(payment));
+		given(paymentRepository.findByIdForUpdate(payment.getId()))
+			.willReturn(Optional.of(payment));
+		return payment;
 	}
 
-	private InternalRefundResponseDto refundResponse(UUID paymentId, UUID productId, BigDecimal depositRefundAmount) {
-		return new InternalRefundResponseDto(
-			UUID.randomUUID(),
-			paymentId,
-			productId,
-			depositRefundAmount,
-			BigDecimal.valueOf(10000).add(depositRefundAmount),
-			LocalDateTime.of(2026, 4, 20, 15, 30)
-		);
+	private AtomicReference<PaymentCancellation> stubCancellationStorage(UUID orderId) {
+		AtomicReference<PaymentCancellation> stored = new AtomicReference<>();
+		stubCancellationLookup(orderId, stored);
+		given(paymentCancellationRepository.save(org.mockito.ArgumentMatchers.any(PaymentCancellation.class)))
+			.willAnswer(
+				invocation -> {
+					PaymentCancellation refund = invocation.getArgument(0);
+					stored.set(refund);
+					return refund;
+				});
+		return stored;
+	}
+
+	private void stubCancellationLookup(UUID orderId, AtomicReference<PaymentCancellation> stored) {
+		given(paymentCancellationRepository.findByOrderId(orderId))
+			.willAnswer(invocation -> Optional.ofNullable(stored.get()));
+		given(paymentCancellationRepository.findById(org.mockito.ArgumentMatchers.any(UUID.class)))
+			.willAnswer(invocation -> Optional.ofNullable(stored.get()));
 	}
 }

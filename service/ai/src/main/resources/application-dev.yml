@@ -1,0 +1,27 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/aidb}
+    username: ${DB_USER:ai_app}
+    password: ${DB_PASSWORD:local-ai-db}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:5}
+      minimum-idle: 1
+  jpa:
+    hibernate:
+      ddl-auto: ${DB_DDL_AUTO:validate}
+  data:
+    redis:
+      host: ${APP_REDIS_HOST:${REDIS_HOST:localhost}}
+      port: ${APP_REDIS_PORT:${REDIS_PORT:6379}}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

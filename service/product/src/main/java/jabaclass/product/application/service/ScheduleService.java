@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import jabaclass.product.application.acl.SellerRepository;
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.application.usecase.ProductUseCase;
 import jabaclass.product.application.usecase.ProductUserUseCase;
 import jabaclass.product.application.usecase.ScheduleUseCase;
@@ -70,7 +70,12 @@ public class ScheduleService implements ScheduleUseCase {
 
 		// 중복 검증
 		// 동시에 같은 날짜 시간대를 저장할경우를 대비해 lock(비관적 lock)
-		List<Schedule> conflicts = scheduleRepository.findConflictSchedules(productId, date, startTime, endTime);
+		List<Schedule> conflicts = scheduleRepository.findConflictSchedules(
+			productId,
+			date,
+			startTime,
+			endTime
+		);
 
 		if (!conflicts.isEmpty()) {
 			throw new BusinessException(CommonErrorCode.SCHEDULE_CONFLICT);
@@ -112,8 +117,12 @@ public class ScheduleService implements ScheduleUseCase {
 
 	@Override
 	@Transactional
-	public SchedulesResponseDto update(UpdateScheduleRequestDto requestDto, UUID productId, UUID scheduleId,
-		UUID sellerId) {
+	public SchedulesResponseDto update(
+		UpdateScheduleRequestDto requestDto,
+		UUID productId,
+		UUID scheduleId,
+		UUID sellerId
+	) {
 		// 상품 존재하는지 확인
 		productUseCase.findByIdOrThrow(productId);
 		// 상품 일자 데이터가 존재하는지 확인
@@ -129,8 +138,13 @@ public class ScheduleService implements ScheduleUseCase {
 
 		// 중복 검증
 		// 동시에 같은 날짜 시간대를 저장할경우를 대비해 lock(비관적 lock)
-		List<Schedule> conflicts = scheduleRepository.findConflictSchedulesNoId(productId, schedule.getScheduleDt(),
-			startTime, endTime, scheduleId);
+		List<Schedule> conflicts = scheduleRepository.findConflictSchedulesNoId(
+			productId,
+			schedule.getScheduleDt(),
+			startTime,
+			endTime,
+			scheduleId
+		);
 
 		if (!conflicts.isEmpty()) {
 			throw new BusinessException(CommonErrorCode.SCHEDULE_CONFLICT);
@@ -166,7 +180,12 @@ public class ScheduleService implements ScheduleUseCase {
 
 		// 가격 검증 => 실패의 경우
 		if (!product.getPrice().equals(requestDto.price())) {
-			return OrderResponseDto.from(product, requestDto.quantity(), OrderValid.PRICE_MISMATCH, null);
+			return OrderResponseDto.from(
+				product,
+				requestDto.quantity(),
+				OrderValid.PRICE_MISMATCH,
+				null
+			);
 		}
 
 		// 스케줄에 예약 가능 인원과 받아온 인원에 대한 체크
@@ -178,7 +197,12 @@ public class ScheduleService implements ScheduleUseCase {
 
 		// count 0일경우 실패, 1일경우 성공
 		if (count == 0) { // 실패
-			return OrderResponseDto.from(product, requestDto.quantity(), OrderValid.OUT_OF_STOCK, null);
+			return OrderResponseDto.from(
+				product,
+				requestDto.quantity(),
+				OrderValid.OUT_OF_STOCK,
+				null
+			);
 		} else { // 성공
 			CreateProductUserRequestDto dto = new CreateProductUserRequestDto(
 				requestDto.productScheduleId(),
@@ -191,7 +215,12 @@ public class ScheduleService implements ScheduleUseCase {
 
 		UUID puserId = saved == null ? null : saved.id();
 
-		return OrderResponseDto.from(product, requestDto.quantity(), OrderValid.OK, puserId);
+		return OrderResponseDto.from(
+			product,
+			requestDto.quantity(),
+			OrderValid.OK,
+			puserId
+		);
 	}
 
 	// 2026-04-09 결제 성공 시 상태값 수정 => kafka
@@ -205,16 +234,18 @@ public class ScheduleService implements ScheduleUseCase {
 
 		int count = scheduleRepository.updateStatus(user.getId(), ReservationStatus.CONFIRMED,
 			List.of(ReservationStatus.RESERVED));
-		if (count == 0)
+		if (count == 0) {
 			return OrderValid.MODI_FAIL;
-		else
+		} else {
 			return OrderValid.OK;
+		}
 	}
 
 	@Override
 	public SchedulesResponseDto selectSchedules(UUID productUserId) {
 		ProductUser user = productUserUseCase.innerFindById(productUserId);
 		Schedule schedule = findByIdOrThrow(user.getProductScheduleId());
+
 		return SchedulesResponseDto.from(schedule);
 	}
 

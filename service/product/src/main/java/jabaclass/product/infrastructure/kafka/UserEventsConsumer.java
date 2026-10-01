@@ -1,9 +1,9 @@
 package jabaclass.product.infrastructure.kafka;
 
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.Header;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -23,7 +23,7 @@ public class UserEventsConsumer {
 
 	@KafkaListener(topics = "user.events", groupId = "product-user-sync")
 	public void consume(ConsumerRecord<String, String> record) {
-		var eventTypeHeader = record.headers().lastHeader("eventType");
+		Header eventTypeHeader = record.headers().lastHeader("eventType");
 		if (eventTypeHeader == null) {
 			log.warn("user.events 메시지에 eventType 헤더 없음. 무시합니다. offset={}", record.offset());
 			return;
@@ -47,6 +47,4 @@ public class UserEventsConsumer {
 		productSearchRepository.updateSellerNameForAll(event.userId().toString(), event.newName());
 	}
 
-	record UserNameChangedEvent(UUID userId, String newName) {
-	}
 }

@@ -1,0 +1,35 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/productdb}
+    username: ${DB_USER:product_app}
+    password: ${DB_PASSWORD:local-product-db}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:5}
+      minimum-idle: 1
+  jpa:
+    hibernate:
+      ddl-auto: ${DB_DDL_AUTO:validate}
+  elasticsearch:
+    uris: ${ES_URL:${ES_URIS:http://localhost:9200}}
+  cloud:
+    aws:
+      s3:
+        bucket: ${S3_BUCKET_NAME}
+        presigned-url-expiration: 5
+      region:
+        static: ${AWS_REGION:ap-northeast-2}
+
+api:
+  user-host: ${USER_SERVICE_URL:http://localhost:9003}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,circuitbreakers,metrics,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

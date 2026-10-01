@@ -108,7 +108,8 @@ class ProductRestControllerTest {
 	void 상품_생성_요청이_들어오면_유스케이스를_호출한다() {
 		given(productUseCase.create(createRequest, SELLER_ID)).willReturn(productResponse);
 
-		ResponseEntity<ApiResponseDto<ProductResponseDto>> result = productRestController.create(createRequest, SELLER_ID);
+		ResponseEntity<ApiResponseDto<ProductResponseDto>> result = productRestController.create(createRequest,
+			SELLER_ID);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		assertThat(result.getBody()).isNotNull();
@@ -120,7 +121,8 @@ class ProductRestControllerTest {
 	void 상품_수정_요청이_들어오면_유스케이스를_호출한다() {
 		given(productUseCase.update(updateRequest, PRODUCT_ID, SELLER_ID)).willReturn(productResponse);
 
-		ResponseEntity<ApiResponseDto<ProductResponseDto>> result = productRestController.change(updateRequest, PRODUCT_ID, SELLER_ID);
+		ResponseEntity<ApiResponseDto<ProductResponseDto>> result = productRestController.change(updateRequest,
+			PRODUCT_ID, SELLER_ID);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
 		assertThat(result.getBody()).isNotNull();
@@ -133,7 +135,8 @@ class ProductRestControllerTest {
 		DeleteProductResponseDto response = DeleteProductResponseDto.from(PRODUCT_ID, ProductStatus.DISABLE);
 		given(productUseCase.delete(PRODUCT_ID, SELLER_ID)).willReturn(response);
 
-		ResponseEntity<ApiResponseDto<DeleteProductResponseDto>> result = productRestController.delete(PRODUCT_ID, SELLER_ID);
+		ResponseEntity<ApiResponseDto<DeleteProductResponseDto>> result = productRestController.delete(PRODUCT_ID,
+			SELLER_ID);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
 		assertThat(result.getBody()).isNotNull();
@@ -143,11 +146,22 @@ class ProductRestControllerTest {
 
 	@Test
 	void 상품_목록_조회_요청이_들어오면_유스케이스를_호출한다() {
-		SearchProductRequestDto request = new SearchProductRequestDto("상품", 0, 10, ProductStatus.ENABLE);
-		SearchProductResponseDto response = new SearchProductResponseDto(1L, 1, 0, List.of(productResponse));
+		SearchProductRequestDto request = new SearchProductRequestDto(
+			"상품",
+			0,
+			10,
+			ProductStatus.ENABLE
+		);
+		SearchProductResponseDto response = new SearchProductResponseDto(
+			1L,
+			1,
+			0,
+			List.of(productResponse)
+		);
 		given(productUseCase.searchAll(request)).willReturn(response);
 
-		ResponseEntity<ApiResponseDto<SearchProductResponseDto>> result = productRestController.searchAllProduct(request);
+		ResponseEntity<ApiResponseDto<SearchProductResponseDto>> result = productRestController.searchAllProduct(
+			request);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
 		assertThat(result.getBody()).isNotNull();
@@ -159,7 +173,8 @@ class ProductRestControllerTest {
 	void 상품_단건_조회_요청이_들어오면_유스케이스를_호출한다() {
 		given(productUseCase.searchById(PRODUCT_ID, null)).willReturn(productResponse);
 
-		ResponseEntity<ApiResponseDto<ProductResponseDto>> result = productRestController.searchProduct(PRODUCT_ID, null);
+		ResponseEntity<ApiResponseDto<ProductResponseDto>> result = productRestController.searchProduct(PRODUCT_ID,
+			null);
 
 		assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
 		assertThat(result.getBody()).isNotNull();

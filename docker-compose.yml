@@ -1,37 +1,76 @@
-version: '3.8'
+name: jabaclass-local
+
+x-local-spring: &local-spring
+  SPRING_PROFILES_ACTIVE: dev
+  TZ: Asia/Seoul
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  JAVA_TOOL_OPTIONS: ${LOCAL_JAVA_TOOL_OPTIONS:--Xms64m -Xmx256m}
+
+x-local-db: &local-db
+  <<: *local-spring
+  DB_DDL_AUTO: update
+
+x-build-app: &build-app
+  profiles: [apps]
+  restart: "no"
+
+x-app-dependencies: &app-dependencies
+  postgres:
+    condition: service_healthy
+  kafka:
+    condition: service_healthy
+x-redis-app-dependencies: &redis-app-dependencies
+  <<: *app-dependencies
+  redis:
+    condition: service_healthy
+
 services:
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
-    container_name: zookeeper
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
-    container_name: kafka
-    depends_on:
-      - zookeeper
+    depends_on: [zookeeper]
     ports:
-      - "9092:9092"
+      - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${KAFKA_HOST:-localhost}:9092
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,HOST://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,HOST://localhost:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "kafka:29092"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
 
   postgres:
-    image: postgres:16
-    container_name: postgres
+    build: ./infra/postgres
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     environment:
-      POSTGRES_DB: userdb
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LOCAL_POSTGRES_ADMIN_PASSWORD:-local-postgres-admin}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-db}
+      PRODUCT_DB_PASSWORD: ${PRODUCT_DB_PASSWORD:-local-product-db}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-db}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-db}
+      SETTLEMENT_DB_PASSWORD: ${SETTLEMENT_DB_PASSWORD:-local-settlement-db}
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:-local-admin-db}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:-local-ai-db}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - service_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d aidb"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
 
   elasticsearch:
     build:
@@ -39,25 +78,178 @@ services:
       dockerfile_inline: |
         FROM elasticsearch:9.0.3
         RUN bin/elasticsearch-plugin install --batch analysis-nori
-    container_name: elasticsearch
     environment:
-      - discovery.type=single-node
-      - xpack.security.enabled=false
-      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
     ports:
-      - "9200:9200"
+      - "127.0.0.1:${ELASTICSEARCH_PORT:-9200}:9200"
     volumes:
       - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9200/_cluster/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   redis:
     image: redis:7-alpine
-    container_name: redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api-gateway:
+    <<: *build-app
+    build: ./api-gateway
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    environment:
+      <<: *local-spring
+      JWT_SECRET: ${JWT_SECRET:-jabaclass-local-only-jwt-secret-change-before-sharing}
+      FRONTEND_SERVICE_URL: ${FRONTEND_SERVICE_URL:-http://localhost:3000}
+      USER_INTERNAL_SECRET: ${USER_INTERNAL_SECRET:-jabaclass-local-only-internal-secret}
+      USER_SERVICE_URL: http://user-service:9003
+      PRODUCT_SERVICE_URL: http://product-service:9004
+      ORDER_SERVICE_URL: http://order-service:9005
+      PAYMENT_SERVICE_URL: http://payment-service:9001
+      SETTLEMENT_SERVICE_URL: http://settlement-service:9002
+      ADMIN_SERVICE_URL: http://admin-service:9007
+      AI_SERVICE_URL: http://ai-service:9009
+
+  user-service:
+    <<: *build-app
+    build: ./service/user
+    depends_on: *redis-app-dependencies
+    environment:
+      <<: *local-db
+      APP_REDIS_HOST: redis
+      DB_URL: jdbc:postgresql://postgres:5432/userdb
+      DB_USER: user_app
+      JWT_SECRET: ${JWT_SECRET:-jabaclass-local-only-jwt-secret-change-before-sharing}
+      FRONTEND_SERVICE_URL: ${FRONTEND_SERVICE_URL:-http://localhost:3000}
+      USER_INTERNAL_SECRET: ${USER_INTERNAL_SECRET:-jabaclass-local-only-internal-secret}
+      PAYMENT_SERVICE_URL: http://payment-service:9001
+      DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-db}
+      GATEWAY_SERVICE_URL: http://localhost:${GATEWAY_PORT:-8080}
+      MAIL_FROM: ${MAIL_FROM:-local@example.test}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-local-google-client-id}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-local-google-client-secret}
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-local-kakao-client-id}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-local-kakao-client-secret}
+      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-local-naver-client-id}
+      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-local-naver-client-secret}
+
+  product-service:
+    <<: *build-app
+    build: ./service/product
+    depends_on:
+      <<: *app-dependencies
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      <<: *local-db
+      DB_URL: jdbc:postgresql://postgres:5432/productdb
+      DB_USER: product_app
+      USER_SERVICE_URL: http://user-service:9003
+      DB_PASSWORD: ${PRODUCT_DB_PASSWORD:-local-product-db}
+      ES_URL: http://elasticsearch:9200
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-jabaclass-local}
+
+  order-service:
+    <<: *build-app
+    build: ./service/order
+    depends_on: *app-dependencies
+    environment:
+      <<: *local-db
+      DB_URL: jdbc:postgresql://postgres:5432/orderdb
+      DB_USER: order_app
+      USER_SERVICE_URL: http://user-service:9003
+      PAYMENT_SERVICE_URL: http://payment-service:9001
+      PRODUCT_SERVICE_URL: http://product-service:9004
+      DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-db}
+
+  payment-service:
+    <<: *build-app
+    build: ./service/payment
+    depends_on: *app-dependencies
+    environment:
+      <<: *local-db
+      DB_URL: jdbc:postgresql://postgres:5432/paymentdb
+      DB_USER: payment_app
+      USER_SERVICE_URL: http://user-service:9003
+      ORDER_SERVICE_URL: http://order-service:9005
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-db}
+      TOSS_SECRET_KEY: ${TOSS_SECRET_KEY:-local-payment-placeholder}
+
+  settlement-service:
+    <<: *build-app
+    profiles: [apps, batch]
+    build: ./service/settlement/api
+    depends_on: *app-dependencies
+    environment:
+      <<: *local-db
+      DB_URL: jdbc:postgresql://postgres:5432/settlementdb
+      DB_USER: settlement_app
+      DB_POOL_SIZE: ${LOCAL_SETTLEMENT_API_DB_POOL_SIZE:-5}
+      DB_PASSWORD: ${SETTLEMENT_DB_PASSWORD:-local-settlement-db}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/actuator/health/readiness"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  settlement-batch:
+    profiles: [batch]
+    build: ./service/settlement/batch
+    depends_on:
+      settlement-service:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *local-spring
+      SPRING_PROFILES_ACTIVE: dev,redis-aggregation
+      APP_REDIS_HOST: redis
+      SPRING_BATCH_JDBC_INITIALIZE_SCHEMA: always
+      DB_URL: jdbc:postgresql://postgres:5432/settlementdb
+      DB_USER: settlement_app
+      DB_POOL_SIZE: ${LOCAL_SETTLEMENT_BATCH_DB_POOL_SIZE:-8}
+      DB_PASSWORD: ${SETTLEMENT_DB_PASSWORD:-local-settlement-db}
+
+  admin-service:
+    <<: *build-app
+    build: ./service/admin
+    depends_on: *app-dependencies
+    environment:
+      <<: *local-db
+      DB_URL: jdbc:postgresql://postgres:5432/admindb
+      DB_USER: admin_app
+      DB_PASSWORD: ${ADMIN_DB_PASSWORD:-local-admin-db}
+
+  ai-service:
+    <<: *build-app
+    build: ./service/ai
+    depends_on: *redis-app-dependencies
+    environment:
+      <<: *local-db
+      APP_REDIS_HOST: redis
+      DB_URL: jdbc:postgresql://postgres:5432/aidb
+      DB_USER: ai_app
+      DB_PASSWORD: ${AI_DB_PASSWORD:-local-ai-db}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-local-ai-placeholder}
 
 volumes:
-  postgres_data:
+  service_postgres_data:
   es_data:
   redis_data:

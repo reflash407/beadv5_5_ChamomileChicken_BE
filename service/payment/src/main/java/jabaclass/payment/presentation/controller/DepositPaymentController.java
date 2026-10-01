@@ -1,5 +1,12 @@
 package jabaclass.payment.presentation.controller;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
 import jabaclass.payment.application.usecase.DepositPaymentUseCase;
 import jabaclass.payment.common.dto.ApiResponseDto;
 import jabaclass.payment.presentation.dto.request.ConfirmDepositPaymentRequestDto;
@@ -7,12 +14,6 @@ import jabaclass.payment.presentation.dto.request.PrepareDepositPaymentRequestDt
 import jabaclass.payment.presentation.dto.response.ConfirmDepositPaymentResponseDto;
 import jabaclass.payment.presentation.dto.response.PrepareDepositPaymentResponseDto;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequiredArgsConstructor

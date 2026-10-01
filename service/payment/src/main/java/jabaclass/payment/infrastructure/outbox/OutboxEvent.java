@@ -35,7 +35,8 @@ public class OutboxEvent extends BaseEntity {
 	private int retryCount;
 	private LocalDateTime lastAttemptAt;
 
-	protected OutboxEvent() {}
+	protected OutboxEvent() {
+	}
 
 	public static OutboxEvent create(
 		String aggregateType,

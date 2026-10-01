@@ -22,24 +22,12 @@ spec:
         prometheus.io/port: "9004"
     spec:
       initContainers:
-        - name: wait-for-postgres
-          image: busybox:1.36
-          command:
-            - /bin/sh
-            - -c
-            - until nc -z postgres-headless 5432; do echo waiting for postgres-headless:5432; sleep 2; done
         - name: wait-for-kafka
           image: busybox:1.36
           command:
             - /bin/sh
             - -c
             - until nc -z kafka-service 9092; do echo waiting for kafka-service:9092; sleep 2; done
-        - name: wait-for-redis
-          image: busybox:1.36
-          command:
-            - /bin/sh
-            - -c
-            - until nc -z redis 6379; do echo waiting for redis:6379; sleep 2; done
         - name: wait-for-elasticsearch
           image: busybox:1.36
           command:
@@ -52,6 +40,8 @@ spec:
           imagePullPolicy: IfNotPresent
 
           env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: prod
             - name: TZ
               value: Asia/Seoul
             - name: JAVA_TOOL_OPTIONS
@@ -64,8 +54,6 @@ spec:
                 name: product-config
             - secretRef:
                 name: common-secret
-            - secretRef:
-                name: db-secret
             - secretRef:
                 name: product-secret
 

@@ -5,11 +5,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import org.springframework.stereotype.Service;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import jabaclass.product.application.exception.BusinessException;
+import jabaclass.product.common.exception.BusinessException;
 import jabaclass.product.application.usecase.FavoriteUseCase;
 import jabaclass.product.common.exception.CommonErrorCode;
 import jabaclass.product.domain.model.Favorite;
@@ -28,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 @Transactional(readOnly = true)
 @Slf4j
 public class FavoriteService implements FavoriteUseCase {
+
 	private final FavoriteRepository favoriteRepository;
 	private final ScheduleRepository scheduleRepository;
 	private final ProductRepository productRepository;
@@ -36,7 +37,12 @@ public class FavoriteService implements FavoriteUseCase {
 	@Override
 	@Transactional
 	public FavoritesResponseDto createFavorite(int quantity, UUID scheduleId, UUID userId) {
-		log.info("찜 생성 요청 수신: userId={}, scheduleId={}, quantity={}", userId, scheduleId, quantity);
+		log.info(
+			"찜 생성 요청 수신: userId={}, scheduleId={}, quantity={}",
+			userId,
+			scheduleId,
+			quantity
+		);
 		Schedule schedule = scheduleRepository.findByIdAndDeleteDtIsNull(scheduleId)
 			.orElseThrow(() -> new BusinessException(CommonErrorCode.SCHDULES_NOT_FOUND));
 		log.info("찜 대상 일정 조회 완료: scheduleId={}, productId={}", scheduleId, schedule.getProductId());
@@ -48,8 +54,12 @@ public class FavoriteService implements FavoriteUseCase {
 			.build();
 
 		Favorite savedFavorite = favoriteRepository.save(favorite);
-		log.info("찜 저장 완료: favoriteId={}, userId={}, productId={}",
-			savedFavorite.getId(), userId, schedule.getProductId());
+		log.info(
+			"찜 저장 완료: favoriteId={}, userId={}, productId={}",
+			savedFavorite.getId(),
+			userId,
+			schedule.getProductId()
+		);
 		publisher.publishEvent(ProductWishlistedEvent.of(userId, schedule.getProductId()));
 		log.info("찜 이벤트 발행 요청 완료: userId={}, productId={}", userId, schedule.getProductId());
 
@@ -101,19 +111,24 @@ public class FavoriteService implements FavoriteUseCase {
 				if (!scheduleMap.containsKey(f.getProductScheduleId())) {
 					log.warn("찜 항목의 일정을 찾을 수 없습니다. favoriteId={}, scheduleId={}",
 						f.getId(), f.getProductScheduleId());
+
 					return false;
 				}
+
 				Schedule schedule = scheduleMap.get(f.getProductScheduleId());
 				if (!productMap.containsKey(schedule.getProductId())) {
 					log.warn("찜 항목의 상품을 찾을 수 없습니다. favoriteId={}, productId={}",
 						f.getId(), schedule.getProductId());
+
 					return false;
 				}
+
 				return true;
 			})
 			.map(f -> {
 				Schedule schedule = scheduleMap.get(f.getProductScheduleId());
 				Product product = productMap.get(schedule.getProductId());
+
 				return FavoritesResponseDto.from(f, schedule, product);
 			})
 			.toList();

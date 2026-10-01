@@ -12,8 +12,13 @@ import jabaclass.product.domain.model.Product;
 import jabaclass.product.domain.model.status.ProductStatus;
 
 public interface ProductJpaRepository extends JpaRepository<Product, UUID> {
-	Page<Product> findByStatusAndTitleContainingAndDeleteDtIsNull(ProductStatus status, String keyword,
-		Pageable pageable);
+	@org.springframework.data.jpa.repository.Lock(
+		jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+	@org.springframework.data.jpa.repository.Query("select p from Product p where p.id = :id")
+	Optional<Product> findByIdWithLock(UUID id);
+
+	Page<Product> findByStatusAndTitleContainingAndDeleteDtIsNull(
+		ProductStatus status, String keyword, Pageable pageable);
 
 	Page<Product> findByStatusAndDeleteDtIsNull(ProductStatus status, Pageable pageable);
 
@@ -25,8 +30,13 @@ public interface ProductJpaRepository extends JpaRepository<Product, UUID> {
 
 	Page<Product> findAllByDeleteDtIsNull(Pageable pageable);
 
-	Page<Product> findBySellerIdAndStatusAndDeleteDtIsNull(UUID sellerId, ProductStatus status, Pageable pageable);
+	Page<Product> findBySellerIdAndStatusAndDeleteDtIsNull(
+		UUID sellerId, ProductStatus status, Pageable pageable);
 
-	Page<Product> findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(UUID sellerId, ProductStatus status,
-		String keyword, Pageable pageable);
+	Page<Product> findBySellerIdAndStatusAndTitleContainingAndDeleteDtIsNull(
+		UUID sellerId,
+		ProductStatus status,
+		String keyword,
+		Pageable pageable
+	);
 }

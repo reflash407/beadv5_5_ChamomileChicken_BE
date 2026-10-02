@@ -14,8 +14,11 @@ import jabaclass.payment.common.error.PaymentException;
 import jabaclass.payment.domain.model.Payment;
 import jabaclass.payment.domain.model.PaymentCancellation;
 import jabaclass.payment.domain.model.PaymentCancellationStatus;
+import jabaclass.payment.domain.model.PaymentStatus;
+import jabaclass.payment.domain.model.PaymentStatusChange.Reason;
 import jabaclass.payment.domain.repository.PaymentRepository;
 import jabaclass.payment.domain.repository.PaymentCancellationRepository;
+import jabaclass.payment.domain.repository.PaymentStatusHistory;
 import jabaclass.payment.presentation.dto.response.InternalRefundResponseDto;
 import lombok.RequiredArgsConstructor;
 
@@ -26,6 +29,7 @@ public class PaymentCancellationHandler {
 	private final PaymentRepository paymentRepository;
 	private final PaymentCancellationRepository paymentCancellationRepository;
 	private final PaymentEventPort paymentEventPort;
+	private final PaymentStatusHistory history;
 
 	@Transactional
 	public PaymentCancellation prepare(
@@ -34,14 +38,13 @@ public class PaymentCancellationHandler {
 		BigDecimal pgRefundAmount,
 		UUID orderRefundId
 	) {
-		paymentRepository.findByIdForUpdate(paymentId).orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-		PaymentCancellation refund =
-			paymentCancellationRepository
-				.findByOrderId(orderId)
-				.orElseGet(
-					() ->
-						paymentCancellationRepository.save(
-							PaymentCancellation.create(orderId, paymentId, pgRefundAmount)));
+		lockPayment(paymentId);
+		PaymentCancellation refund = paymentCancellationRepository.findByOrderId(orderId).orElseGet(() -> {
+			PaymentCancellation created = paymentCancellationRepository.save(
+				PaymentCancellation.create(orderId, paymentId, pgRefundAmount));
+			history.recordCancellation(created, null, Reason.CANCELLATION_REQUESTED);
+			return created;
+		});
 		if (!refund.getPaymentId().equals(paymentId)
 			|| refund.getPgRefundAmount().compareTo(pgRefundAmount) != 0) {
 			throw new PaymentException(PaymentErrorCode.INVALID_PAYMENT_AMOUNT);
@@ -53,11 +56,13 @@ public class PaymentCancellationHandler {
 	}
 
 	@Transactional
-	public PaymentCancellation unknown(UUID id, String error) {
-		PaymentCancellation refund = paymentCancellationRepository.findById(id)
-			.orElseThrow(() -> new PaymentException(PaymentErrorCode.REFUND_NOT_FOUND));
-		if (refund.getStatus() != PaymentCancellationStatus.COMPLETED) {
+	public PaymentCancellation unknown(UUID paymentId, UUID refundId, String error) {
+		lockPayment(paymentId);
+		PaymentCancellation refund = findCancellation(paymentId, refundId);
+		PaymentCancellationStatus previous = refund.getStatus();
+		if (previous == PaymentCancellationStatus.PENDING || previous == PaymentCancellationStatus.UNKNOWN) {
 			refund.unknown(error);
+			history.recordCancellation(refund, previous, Reason.PG_CANCELLATION_PENDING);
 		}
 		return refund;
 	}
@@ -79,21 +84,19 @@ public class PaymentCancellationHandler {
 		LocalDateTime at,
 		String transactionKey
 	) {
-		Payment payment =
-			paymentRepository
-				.findByIdForUpdate(paymentId)
-				.orElseThrow(
-					() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-		PaymentCancellation refund =
-			paymentCancellationRepository
-				.findById(refundId)
-				.orElseThrow(() -> new PaymentException(PaymentErrorCode.REFUND_NOT_FOUND));
+		Payment payment = lockPayment(paymentId);
+		PaymentCancellation refund = findCancellation(paymentId, refundId);
 		if (refund.getStatus() != PaymentCancellationStatus.COMPLETED) {
+			PaymentStatus previousPayment = payment.getStatus();
+			PaymentCancellationStatus previousCancellation = refund.getStatus();
 			LocalDateTime processedAt = at == null ? LocalDateTime.now(ZoneOffset.UTC) : at;
 			refund.recordTransaction(transactionKey);
 			payment.markCancelled(refundId, refund.getPgRefundAmount(), processedAt);
 			refund.complete(processedAt);
-			// PaymentCancellation 완료·Payment 변경·이벤트 저장은 함께 커밋한다. PG 0원 취소도 생략하지 않는다.
+			Reason reason = refund.getPgRefundAmount().signum() == 0
+				? Reason.CANCELLED_WITHOUT_PG : Reason.PG_CANCELLATION_CONFIRMED;
+			history.recordPayment(payment, previousPayment, reason, null);
+			history.recordCancellation(refund, previousCancellation, reason);
 			paymentEventPort.refunded(payment, refund);
 		}
 		return new InternalRefundResponseDto(
@@ -102,5 +105,16 @@ public class PaymentCancellationHandler {
 			refund.getPgRefundAmount(),
 			refund.getProcessedAt()
 		);
+	}
+
+	private Payment lockPayment(UUID paymentId) {
+		return paymentRepository.findByIdForUpdate(paymentId)
+			.orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND));
+	}
+
+	private PaymentCancellation findCancellation(UUID paymentId, UUID refundId) {
+		return paymentCancellationRepository.findById(refundId)
+			.filter(refund -> refund.getPaymentId().equals(paymentId))
+			.orElseThrow(() -> new PaymentException(PaymentErrorCode.REFUND_NOT_FOUND));
 	}
 }

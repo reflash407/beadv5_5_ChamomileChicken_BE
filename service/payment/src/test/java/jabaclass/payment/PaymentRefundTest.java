@@ -46,6 +46,7 @@ import jabaclass.payment.domain.model.PaymentCancellation;
 import jabaclass.payment.domain.model.PaymentCancellationStatus;
 import jabaclass.payment.domain.repository.PaymentRepository;
 import jabaclass.payment.domain.repository.PaymentCancellationRepository;
+import jabaclass.payment.domain.repository.PaymentStatusHistory;
 import jabaclass.payment.infrastructure.outbox.OutboxRepository;
 import jabaclass.payment.infrastructure.outbox.PaymentEventAdapter;
 import jabaclass.payment.presentation.dto.request.InternalRefundRequestDto;
@@ -65,13 +66,16 @@ class PaymentRefundTest {
 	OutboxRepository outboxRepository;
 	@Mock
 	PaymentConfirmHandler confirmHandler;
+	@Mock
+	PaymentStatusHistory history;
 	PaymentService service;
 
 	@BeforeEach
 	void setUp() {
 		PaymentEventPort events = new PaymentEventAdapter(outboxRepository,
 			new ObjectMapper().findAndRegisterModules());
-		PaymentCancellationHandler handler = new PaymentCancellationHandler(paymentRepository, paymentCancellationRepository, events);
+		PaymentCancellationHandler handler = new PaymentCancellationHandler(
+			paymentRepository, paymentCancellationRepository, events, history);
 		service = new PaymentService(
 			paymentRepository,
 			gateway,
@@ -79,7 +83,8 @@ class PaymentRefundTest {
 			events,
 			confirmHandler,
 			new PaymentCancellationService(paymentRepository, gateway, handler),
-			new PaymentReconciliationService(paymentRepository, gateway, confirmHandler)
+			new PaymentReconciliationService(paymentRepository, gateway, confirmHandler),
+			history
 		);
 	}
 

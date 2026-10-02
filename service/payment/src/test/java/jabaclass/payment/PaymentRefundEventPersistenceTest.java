@@ -43,6 +43,7 @@ import jabaclass.payment.infrastructure.persistence.PaymentJpaRepository;
 import jabaclass.payment.infrastructure.persistence.PaymentRepositoryAdapter;
 import jabaclass.payment.infrastructure.persistence.PaymentCancellationJpaRepository;
 import jabaclass.payment.infrastructure.persistence.PaymentCancellationRepositoryAdapter;
+import jabaclass.payment.infrastructure.persistence.PaymentStatusHistoryJpaAdapter;
 
 @SpringBootTest(
 	classes = PaymentRefundEventPersistenceTest.App.class,
@@ -59,7 +60,7 @@ class PaymentRefundEventPersistenceTest {
 	@EntityScan({"jabaclass.payment.domain.model", "jabaclass.payment.infrastructure.outbox"})
 	@EnableJpaRepositories({"jabaclass.payment.infrastructure.persistence", "jabaclass.payment.infrastructure.outbox"})
 	@Import({PaymentRepositoryAdapter.class, PaymentCancellationRepositoryAdapter.class, PaymentCancellationHandler.class,
-		PaymentEventAdapter.class})
+		PaymentStatusHistoryJpaAdapter.class, PaymentEventAdapter.class})
 	static class App {
 		@Bean
 		ObjectMapper objectMapper() {

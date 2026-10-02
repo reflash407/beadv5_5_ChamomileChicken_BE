@@ -24,17 +24,21 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jabaclass.payment.application.service.handler.PaymentCancellationHandler;
+import jabaclass.payment.application.service.handler.PaymentConfirmHandler;
+import jabaclass.payment.common.error.PaymentException;
 import jabaclass.payment.domain.model.Payment;
 import jabaclass.payment.domain.model.PaymentMethod;
 import jabaclass.payment.domain.model.PaymentStatus;
 import jabaclass.payment.domain.model.PaymentCancellation;
 import jabaclass.payment.domain.model.PaymentCancellationStatus;
+import jabaclass.payment.domain.model.PaymentStatusChange.Reason;
 import jabaclass.payment.domain.repository.PaymentRepository;
 import jabaclass.payment.infrastructure.kafka.PaymentRefundCompletedEvent;
 import jabaclass.payment.infrastructure.outbox.OutboxRepository;
@@ -60,7 +64,7 @@ class PaymentRefundEventPersistenceTest {
 	@EntityScan({"jabaclass.payment.domain.model", "jabaclass.payment.infrastructure.outbox"})
 	@EnableJpaRepositories({"jabaclass.payment.infrastructure.persistence", "jabaclass.payment.infrastructure.outbox"})
 	@Import({PaymentRepositoryAdapter.class, PaymentCancellationRepositoryAdapter.class, PaymentCancellationHandler.class,
-		PaymentStatusHistoryJpaAdapter.class, PaymentEventAdapter.class})
+		PaymentConfirmHandler.class, PaymentStatusHistoryJpaAdapter.class, PaymentEventAdapter.class})
 	static class App {
 		@Bean
 		ObjectMapper objectMapper() {
@@ -78,11 +82,16 @@ class PaymentRefundEventPersistenceTest {
 	OutboxRepository outbox;
 	@Autowired
 	PaymentCancellationHandler handler;
+	@Autowired
+	PaymentConfirmHandler approvals;
+	@Autowired
+	JdbcTemplate jdbc;
 	@MockitoSpyBean
 	ObjectMapper mapper;
 
 	@BeforeEach
 	void clear() {
+		jdbc.update("DELETE FROM payment_status_history");
 		outbox.deleteAllInBatch();
 		refunds.deleteAllInBatch();
 		payments.deleteAllInBatch();
@@ -108,6 +117,42 @@ class PaymentRefundEventPersistenceTest {
 		assertThat(paymentRepository.findByOrderId(orderId).orElseThrow().getId()).isEqualTo(original.getId());
 	}
 
+	@Test
+	void approvalHistoryKeepsRealTransitionsAndIgnoresALateFailureAfterSuccess() {
+		Payment payment = payments.saveAndFlush(Payment.create(UUID.randomUUID(), PaymentMethod.TOSS, BigDecimal.TEN));
+		UUID paymentId = payment.getId();
+
+		approvals.beginConfirm(paymentId, "key");
+		approvals.beginConfirm(paymentId, "key");
+		approvals.unknown(paymentId, Reason.APPROVAL_RESPONSE_UNCERTAIN);
+		approvals.confirmed(paymentId, "key", LocalDateTime.now());
+		approvals.onFailure(paymentId, "EXPIRED");
+
+		assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.PAID);
+		assertThat(jdbc.queryForList("""
+			SELECT previous_status || '->' || next_status
+			FROM payment_status_history
+			WHERE payment_id = ?
+			ORDER BY id
+			""", String.class, paymentId)).containsExactly("READY->CONFIRMING", "CONFIRMING->UNKNOWN", "UNKNOWN->PAID");
+		assertThat(outbox.count()).isEqualTo(1);
+	}
+
+	@Test
+	void aFailedApprovalCannotBeReopened() {
+		Payment payment = payments.saveAndFlush(Payment.create(UUID.randomUUID(), PaymentMethod.TOSS, BigDecimal.TEN));
+		UUID paymentId = payment.getId();
+
+		approvals.beginConfirm(paymentId, "key");
+		approvals.onFailure(paymentId, "ABORTED");
+
+		assertThatThrownBy(() -> approvals.beginConfirm(paymentId, "key")).isInstanceOf(PaymentException.class);
+		assertThat(payments.findById(paymentId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.FAILED);
+		assertThat(jdbc.queryForList("""
+			SELECT next_status FROM payment_status_history WHERE payment_id = ? ORDER BY id
+			""", String.class, paymentId)).containsExactly("CONFIRMING", "FAILED");
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {"0", "7000"})
 	void refundCompletionAndEventCommitTogetherAndRetryDoesNotPublishTwice(String value) throws Exception {
@@ -124,12 +169,14 @@ class PaymentRefundEventPersistenceTest {
 			amount,
 			cancellationId
 		);
+		handler.unknown(payment.getId(), refund.getId(), "response lost");
 		handler.complete(
 			payment.getId(),
 			refund.getId(),
 			LocalDateTime.now(),
 			"transaction"
 		);
+		handler.unknown(payment.getId(), refund.getId(), "late timeout");
 		handler.complete(
 			payment.getId(),
 			refund.getId(),
@@ -139,6 +186,17 @@ class PaymentRefundEventPersistenceTest {
 		assertThat(payments.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.CANCELLED);
 		assertThat(refunds.findById(refund.getId()).orElseThrow().getStatus()).isEqualTo(PaymentCancellationStatus.COMPLETED);
 		assertThat(outbox.findAll()).hasSize(1);
+		assertThat(jdbc.queryForList("""
+			SELECT next_status
+			FROM payment_status_history
+			WHERE cancellation_id = ?
+			ORDER BY id
+			""", String.class, refund.getId())).containsExactly("PENDING", "UNKNOWN", "COMPLETED");
+		assertThat(jdbc.queryForList("""
+			SELECT next_status
+			FROM payment_status_history
+			WHERE payment_id = ? AND cancellation_id IS NULL
+			""", String.class, payment.getId())).containsExactly("CANCELLED");
 		PaymentRefundCompletedEvent event = mapper.readValue(outbox.findAll().getFirst().getPayload(),
 			PaymentRefundCompletedEvent.class);
 		assertThat(event.orderId()).isEqualTo(payment.getOrderId());
@@ -163,5 +221,8 @@ class PaymentRefundEventPersistenceTest {
 		assertThat(payments.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.PAID);
 		assertThat(refunds.findById(refund.getId()).orElseThrow().getStatus()).isEqualTo(PaymentCancellationStatus.PENDING);
 		assertThat(outbox.count()).isZero();
+		assertThat(jdbc.queryForList(
+			"SELECT next_status FROM payment_status_history WHERE payment_id = ?", String.class, payment.getId()))
+			.containsExactly("PENDING");
 	}
 }

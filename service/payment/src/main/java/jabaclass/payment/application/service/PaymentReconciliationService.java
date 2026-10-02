@@ -45,7 +45,7 @@ public class PaymentReconciliationService {
 		}
 
 		if ("ABORTED".equals(result.status()) || "EXPIRED".equals(result.status())) {
-			paymentConfirmHandler.onFailure(paymentId);
+			paymentConfirmHandler.onFailure(paymentId, result.status());
 		}
 		return PaymentResponseDto.from(paymentRepository.findById(paymentId).orElseThrow(() -> new PaymentException(PaymentErrorCode.PAYMENT_NOT_FOUND)));
 	}

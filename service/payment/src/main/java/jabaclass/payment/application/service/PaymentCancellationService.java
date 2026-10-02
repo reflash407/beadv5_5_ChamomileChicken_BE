@@ -65,7 +65,7 @@ public class PaymentCancellationService {
 			if (!cancellation.canSendAt(Instant.now())) {
 				if (cancellation.getStatus() == PaymentCancellationStatus.PENDING) {
 					cancellation = paymentCancellationHandler.unknown(
-						cancellation.getId(), "PG 취소 자동 재전송 기한 경과"
+						cancellation.getPaymentId(), cancellation.getId(), "PG 취소 자동 재전송 기한 경과"
 					);
 				}
 				return cancellationResponse(cancellation);
@@ -103,7 +103,8 @@ public class PaymentCancellationService {
 	}
 
 	private InternalRefundResponseDto awaitingResult(PaymentCancellation cancellation, String error) {
-		return cancellationResponse(paymentCancellationHandler.unknown(cancellation.getId(), error));
+		return cancellationResponse(paymentCancellationHandler.unknown(
+			cancellation.getPaymentId(), cancellation.getId(), error));
 	}
 
 	private void validateRequest(Payment payment, InternalRefundRequestDto request) {

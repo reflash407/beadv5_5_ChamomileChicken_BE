@@ -59,10 +59,10 @@ record PayoutReceiptPlan(
 	) {
 		if (response.status().isTerminal()) {
 			// A terminal POST response is recorded as an acceptance until the provider confirms it.
-			return new ReceiptUpdate(item.id(), Status.ACCEPTED, response.id(), response.providerStatus(),
+			return new ReceiptUpdate(item.id(), item.status(), Status.ACCEPTED, response.id(), response.providerStatus(),
 				response.payoutDate(), null, confirmAt);
 		}
-		return new ReceiptUpdate(item.id(), response.status(), response.id(), response.providerStatus(),
+		return new ReceiptUpdate(item.id(), item.status(), response.status(), response.id(), response.providerStatus(),
 			response.payoutDate(), response.errorCode(), checkAt);
 	}
 

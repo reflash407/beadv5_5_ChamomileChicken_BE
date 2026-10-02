@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import jabaclass.settlement.domain.model.payout.PayoutObservation;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange.Source;
 import jabaclass.settlement.domain.model.payout.PayoutWebhookInbox;
 import jabaclass.settlement.domain.repository.PayoutRepository;
 import lombok.RequiredArgsConstructor;
@@ -31,12 +32,12 @@ public class PayoutInboxService {
 	}
 
 	@Transactional
-	public boolean apply(String eventId, String scope, PayoutObservation payout, Instant now) {
+	public boolean apply(String eventId, String scope, PayoutObservation payout, Instant now, Source source) {
 		PayoutWebhookInbox event = store.lockWebhook(eventId);
 		if (event == null || event.getProcessedAt() != null) {
 			return true;
 		}
-		return switch (observations.observe(scope, payout, now)) {
+		return switch (observations.observe(scope, payout, now, source, eventId)) {
 			case UNMATCHED -> false;
 			case APPLIED -> {
 				event.processed(now);

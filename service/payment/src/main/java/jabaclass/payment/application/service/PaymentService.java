@@ -18,7 +18,9 @@ import jabaclass.payment.common.error.PaymentException;
 import jabaclass.payment.domain.model.Payment;
 import jabaclass.payment.domain.model.PaymentMethod;
 import jabaclass.payment.domain.model.PaymentStatus;
+import jabaclass.payment.domain.model.PaymentStatusChange.Reason;
 import jabaclass.payment.domain.repository.PaymentRepository;
+import jabaclass.payment.domain.repository.PaymentStatusHistory;
 import jabaclass.payment.presentation.dto.request.ConfirmPaymentRequestDto;
 import jabaclass.payment.presentation.dto.request.InternalRefundRequestDto;
 import jabaclass.payment.presentation.dto.request.PreparePaymentRequestDto;
@@ -37,6 +39,7 @@ public class PaymentService implements PaymentUseCase {
 	private final PaymentConfirmHandler paymentConfirmHandler;
 	private final PaymentCancellationService paymentCancellationService;
 	private final PaymentReconciliationService paymentReconciliationService;
+	private final PaymentStatusHistory history;
 
 	@Override
 	@Transactional
@@ -75,6 +78,8 @@ public class PaymentService implements PaymentUseCase {
 				request.pgAmount(),
 				request.paymentDeadline()
 			));
+		Reason reason = payment.isDone() ? Reason.PAID_WITHOUT_PG : Reason.PAYMENT_PREPARED;
+		history.recordPayment(payment, null, reason, null);
 		if (payment.getPgAmount().signum() == 0) {
 			paymentEventPort.completed(payment);
 		}
@@ -112,12 +117,12 @@ public class PaymentService implements PaymentUseCase {
 		try {
 			paymentGatewayPort.confirm(request.paymentKey(), payment.getOrderId().toString(), request.amount());
 		} catch (Exception exception) {
-			paymentConfirmHandler.unknown(payment.getId());
+			paymentConfirmHandler.unknown(payment.getId(), Reason.APPROVAL_RESPONSE_UNCERTAIN);
 
 			return recoverApproval(payment.getId(), exception);
 		}
 
-		paymentConfirmHandler.unknown(payment.getId());
+		paymentConfirmHandler.unknown(payment.getId(), Reason.PG_CONFIRMATION_PENDING);
 
 		return recoverApproval(payment.getId(), null);
 	}
@@ -164,8 +169,10 @@ public class PaymentService implements PaymentUseCase {
 
 		Optional<Payment> existing = paymentRepository.findByOrderId(request.orderId());
 		if (existing.isEmpty()) {
-			return PaymentResponseDto.from(paymentRepository.save(
-				Payment.expired(request.orderId(), request.pgAmount(), request.paymentDeadline())));
+			Payment payment = paymentRepository.save(
+				Payment.expired(request.orderId(), request.pgAmount(), request.paymentDeadline()));
+			history.recordPayment(payment, null, Reason.PAYMENT_DEADLINE_PASSED, null);
+			return PaymentResponseDto.from(payment);
 		}
 
 		return paymentConfirmHandler.expire(existing.get().getId());

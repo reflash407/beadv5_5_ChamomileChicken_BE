@@ -1,6 +1,7 @@
 package jabaclass.settlement.application.service.payout;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -18,11 +19,14 @@ import jabaclass.settlement.common.error.BusinessException;
 import jabaclass.settlement.common.error.SettlementErrorCode;
 import jabaclass.settlement.domain.model.payout.PayoutBatch;
 import jabaclass.settlement.domain.model.payout.PayoutItem;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange.Source;
 import jabaclass.settlement.domain.model.settlement.SettlementStatus;
 import jabaclass.settlement.domain.repository.PayoutPreparationRepository;
 import jabaclass.settlement.domain.repository.PayoutPreparationRepository.Candidate;
 import jabaclass.settlement.domain.repository.PayoutPreparationRepository.LatestAttempt;
 import jabaclass.settlement.domain.repository.PayoutPreparationRepository.SettlementAssignment;
+import jabaclass.settlement.domain.repository.PayoutStatusHistory;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -31,6 +35,7 @@ public class PayoutPreparationService {
 
 	private final PayoutPreparationRepository store;
 	private final PayoutPort provider;
+	private final PayoutStatusHistory history;
 
 	@Transactional
 	public UUID prepare(String month, LocalDate date, String providerScope, List<UUID> settlementIds) {
@@ -80,12 +85,16 @@ public class PayoutPreparationService {
 			}
 		}
 
+		Instant now = Instant.now();
 		store.savePrepared(batch, items);
 		if (store.consumeRetryApprovals(approvals) != approvals.size()
 			|| store.updateSettlements(assignments, SettlementStatus.CREATED, SettlementStatus.PENDING,
-				LocalDateTime.now(ZoneOffset.UTC)) != assignments.size()) {
+				LocalDateTime.ofInstant(now, ZoneOffset.UTC)) != assignments.size()) {
 			throw new BusinessException(SettlementErrorCode.SETTLEMENT_TRANSFER_NOT_ALLOWED, "payoutBatchId=" + batch.getId());
 		}
+		history.recordAll(items.stream().map(item -> new PayoutStatusChange(
+			item.getId(), null, item.getStatus(),
+			item.getRetryOfItemId() == null ? Source.PREPARED : Source.RETRY_PREPARED, null, null, now)).toList());
 		return batch.getId();
 	}
 

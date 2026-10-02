@@ -107,6 +107,9 @@ public class PaymentCancellation {
 		if (status == PaymentCancellationStatus.COMPLETED) {
 			return;
 		}
+		if (status == PaymentCancellationStatus.FAILED) {
+			throw new PaymentException(PaymentErrorCode.PAYMENT_INVALID_STATUS);
+		}
 		status = PaymentCancellationStatus.COMPLETED;
 		this.processedAt = processedAt == null ? LocalDateTime.now() : processedAt;
 	}

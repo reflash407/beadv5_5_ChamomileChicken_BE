@@ -15,7 +15,10 @@ import jabaclass.settlement.application.service.payout.PayoutLifecycle.Claim;
 import jabaclass.settlement.domain.model.payout.PayoutBatch.Status;
 import jabaclass.settlement.domain.model.payout.PayoutItem;
 import jabaclass.settlement.domain.model.payout.PayoutObservation;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange.Source;
 import jabaclass.settlement.domain.model.settlement.SettlementStatus;
+import jabaclass.settlement.domain.repository.PayoutStatusHistory;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -26,6 +29,7 @@ public class PayoutSubmissionService {
 	private final PayoutPolicy policy;
 	private final PayoutSettlementTransitions settlements;
 	private final PayoutSubmissionReview review;
+	private final PayoutStatusHistory history;
 
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public void complete(Claim claim, Submission submission, Instant now) {
@@ -53,6 +57,9 @@ public class PayoutSubmissionService {
 			return;
 		}
 		store.saveReceipts(plan.receipts());
+		history.recordAll(plan.receipts().stream().map(receipt -> new PayoutStatusChange(
+			receipt.itemId(), receipt.previousStatus(), receipt.status(), Source.POST_RESPONSE,
+			receipt.errorCode() == null ? receipt.providerStatus() : receipt.errorCode(), null, now)).toList());
 		store.deferChecks(plan.deferredChecks());
 		if (!plan.conflicts().isEmpty()) {
 			review.terminalConflict(batch, items, plan.conflicts(), now);
@@ -70,8 +77,11 @@ public class PayoutSubmissionService {
 			store.resolve(batch.id(), Status.UNKNOWN, code, policy.retryAt(now));
 			return;
 		}
-		store.closeItems(items.stream().map(SubmissionItem::id).toList(), PayoutItem.Status.NOT_ACCEPTED, code, now);
-		settlements.apply(items, SettlementStatus.FAILED, now);
+		List<SubmissionItem> rejected = items.stream().filter(item -> !item.status().isTerminal()).toList();
+		store.closeItems(rejected.stream().map(SubmissionItem::id).toList(), PayoutItem.Status.NOT_ACCEPTED, code, now);
+		history.recordAll(rejected.stream().map(item -> new PayoutStatusChange(
+			item.id(), item.status(), PayoutItem.Status.NOT_ACCEPTED, Source.POST_RESPONSE, code, null, now)).toList());
+		settlements.apply(rejected, SettlementStatus.FAILED, now);
 		store.resolve(batch.id(), Status.REJECTED, code, null);
 	}
 }

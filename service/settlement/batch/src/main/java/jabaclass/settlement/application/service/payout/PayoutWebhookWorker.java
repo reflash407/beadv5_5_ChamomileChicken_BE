@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import jabaclass.settlement.common.error.BusinessException;
 import jabaclass.settlement.common.error.PayoutErrorCode;
 import jabaclass.settlement.domain.model.payout.PayoutObservation;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange.Source;
 import jabaclass.settlement.application.port.external.PayoutPort;
 import jabaclass.settlement.application.exception.PayoutLookupException;
 import jabaclass.settlement.application.port.external.TransferRetryDelayPort;
@@ -40,7 +41,7 @@ public class PayoutWebhookWorker {
 				continue;
 			}
 			try {
-				if (inbox.apply(eventId, provider.scope(), event, Instant.now())) {
+				if (inbox.apply(eventId, provider.scope(), event, Instant.now(), Source.WEBHOOK)) {
 					continue;
 				}
 				if (event.id() != null && !event.id().isBlank()) {
@@ -48,7 +49,7 @@ public class PayoutWebhookWorker {
 					PayoutObservation confirmed = provider.get(event.id());
 					if (event.id().equals(confirmed.id())
 						&& (event.refPayoutId() == null || event.refPayoutId().equals(confirmed.refPayoutId()))
-						&& inbox.apply(eventId, provider.scope(), confirmed, Instant.now())) {
+						&& inbox.apply(eventId, provider.scope(), confirmed, Instant.now(), Source.WEBHOOK_LOOKUP)) {
 						continue;
 					}
 				}

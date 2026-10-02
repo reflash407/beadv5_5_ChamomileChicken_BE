@@ -16,9 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 import jabaclass.settlement.application.port.internal.PayoutSubmissionRepository.ProviderIdConflict;
 import jabaclass.settlement.domain.model.payout.PayoutBatch;
 import jabaclass.settlement.domain.model.payout.PayoutItem;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange.Source;
 import jabaclass.settlement.application.port.external.PayoutPort.Submission;
 import jabaclass.settlement.domain.model.settlement.SettlementStatus;
 import jabaclass.settlement.domain.repository.PayoutRepository;
+import jabaclass.settlement.domain.repository.PayoutStatusHistory;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -39,6 +42,7 @@ public class PayoutLifecycle {
 	private final PayoutSubmissionService submissions;
 	private final PayoutSubmissionReview submissionReview;
 	private final PayoutObservationService observations;
+	private final PayoutStatusHistory history;
 
 	@Transactional
 	public Claim claimSend(UUID id, String scope, Instant now, boolean immediateRetry) {
@@ -151,8 +155,11 @@ public class PayoutLifecycle {
 	}
 
 	private void reject(PayoutBatch batch, List<PayoutItem> items, String code, Instant now) {
-		items.forEach(item -> item.reject(code, now));
-		settlements.applyObserved(items, SettlementStatus.FAILED, now);
+		List<PayoutItem> rejected = items.stream().filter(item -> !item.getStatus().isTerminal()).toList();
+		history.recordAll(rejected.stream().map(item -> new PayoutStatusChange(
+			item.getId(), item.getStatus(), PayoutItem.Status.NOT_ACCEPTED, Source.SEND_LIMIT, code, null, now)).toList());
+		rejected.forEach(item -> item.reject(code, now));
+		settlements.applyObserved(rejected, SettlementStatus.FAILED, now);
 		batch.resolve(PayoutBatch.Status.REJECTED, code, null);
 	}
 

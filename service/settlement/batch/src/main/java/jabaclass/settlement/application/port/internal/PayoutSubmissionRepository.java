@@ -47,8 +47,8 @@ public interface PayoutSubmissionRepository {
 	}
 
 	record ReceiptUpdate(
-		UUID itemId, PayoutItem.Status status, String providerId, String providerStatus, LocalDate payoutDate,
-		String errorCode, Instant checkAt
+		UUID itemId, PayoutItem.Status previousStatus, PayoutItem.Status status, String providerId,
+		String providerStatus, LocalDate payoutDate, String errorCode, Instant checkAt
 	) {
 	}
 

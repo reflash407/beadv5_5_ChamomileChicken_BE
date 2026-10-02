@@ -65,6 +65,7 @@ import jabaclass.settlement.application.service.payout.PayoutPolicy;
 import jabaclass.settlement.application.service.payout.PayoutPreparationService;
 import jabaclass.settlement.application.service.payout.PayoutSubmissionCircuit;
 import jabaclass.settlement.application.service.payout.PayoutSubmissionCircuit.Permit;
+import jabaclass.settlement.application.service.payout.PayoutWebhookWorker;
 import jabaclass.settlement.application.service.payout.SettlementOffsetService;
 import jabaclass.settlement.domain.model.settlement.Settlement;
 import jabaclass.settlement.domain.model.settlement.SettlementStatus;
@@ -144,6 +145,9 @@ class TossPayoutJobTest {
 	@Autowired
 	private PayoutObservationService observations;
 
+	@Autowired
+	private PayoutWebhookWorker webhooks;
+
 	@MockitoSpyBean
 	private TossPayoutClient provider;
 
@@ -158,6 +162,7 @@ class TossPayoutJobTest {
 		jdbc.update("DELETE FROM payout_submission_pauses");
 		jdbc.update("DELETE FROM settlement_offset_results");
 		jdbc.update("DELETE FROM settlement_offsets");
+		jdbc.update("DELETE FROM payout_status_history");
 		jdbc.update("DELETE FROM payout_items");
 		jdbc.update("DELETE FROM payout_batches");
 		jdbc.update("DELETE FROM payout_webhook_inbox");
@@ -420,6 +425,13 @@ class TossPayoutJobTest {
 		assertThat(retryBatch).isNotNull();
 		assertThat(count("payout_items", "attempt_no = 2")).isEqualTo(1);
 		assertThat(count("payout_items", "retry_approved = TRUE")).isZero();
+		assertThat(jdbc.queryForList("""
+			SELECT h.source || ':' || h.next_status
+			FROM payout_status_history h JOIN payout_items i ON i.id = h.payout_item_id
+			WHERE i.settlement_id = ?
+			ORDER BY h.id
+			""", String.class, settlementId)).containsExactly(
+				"PREPARED:AWAITING_ACCEPTANCE", "POST_RESPONSE:NOT_ACCEPTED", "RETRY_PREPARED:AWAITING_ACCEPTANCE");
 
 		PayoutObservation conflictingSuccess = new PayoutObservation(earlier.id(), earlier.refPayoutId(),
 			earlier.destination(), date, earlier.currency(), earlier.amount(), Status.SUCCEEDED, "COMPLETED", null);
@@ -780,6 +792,47 @@ class TossPayoutJobTest {
 		assertThat(count("payout_batches", "status = 'ACCEPTED'")).isEqualTo(1);
 		assertThat(jdbc.queryForObject("SELECT status FROM settlements WHERE id = ?", String.class, settlement))
 			.isEqualTo("COMPLETED");
+		assertThat(jdbc.queryForList("""
+			SELECT next_status FROM payout_status_history WHERE event_id = ?
+			""", String.class, event.eventId())).containsExactly("SUCCEEDED");
+	}
+
+	@Test
+	void aLateProcessingWebhookDoesNotReopenAFailedAttemptOrWriteHistory() throws Exception {
+		UUID settlement = eligible("destination-" + UUID.randomUUID());
+		Instant now = Instant.now();
+		LocalDate date = now.atZone(SEOUL).toLocalDate();
+		UUID batch = preparation.prepare(MONTH, date, provider.scope(), List.of(settlement));
+		lifecycle.claimSend(batch, provider.scope(), now, false);
+		PayoutObservation payout = receiptFor(settlement, "failed-payout-id", date);
+
+		String failedEvent = enqueueWebhook(payout, "FAILED", now, now);
+		webhooks.process();
+		String lateEvent = enqueueWebhook(payout, "IN_PROGRESS", now.minusSeconds(10), Instant.now());
+		webhooks.process();
+
+		assertThat(count("payout_items", "status = 'FAILED'")).isEqualTo(1);
+		assertThat(settlements.findById(settlement).orElseThrow().getStatus()).isEqualTo(SettlementStatus.FAILED);
+		assertThat(jdbc.queryForList("""
+			SELECT next_status
+			FROM payout_status_history
+			WHERE event_id = ? OR event_id = ?
+			ORDER BY id
+			""", String.class, failedEvent, lateEvent)).containsExactly("FAILED");
+		assertThat(count("payout_webhook_inbox", "processed_at IS NOT NULL")).isEqualTo(2);
+	}
+
+	private String enqueueWebhook(PayoutObservation payout, String status, Instant occurredAt, Instant receivedAt)
+		throws Exception {
+		PayoutResponse result = new PayoutResponse(payout.id(), payout.refPayoutId(), payout.destination(),
+			"EXPRESS", payout.payoutDate(), new PayoutAmount(payout.currency(), payout.amount()), status, null, null);
+		PayoutWebhook event = new PayoutWebhook("payout.changed", UUID.randomUUID().toString(),
+			occurredAt.atZone(SEOUL).toOffsetDateTime(), "2022-11-16", "payout", result);
+		jdbc.update("""
+			INSERT INTO payout_webhook_inbox (event_id, payload, received_at, next_retry_at, attempt_count)
+			VALUES (?, ?, ?, ?, 0)
+			""", event.eventId(), json.writeValueAsString(event), receivedAt, receivedAt);
+		return event.eventId();
 	}
 
 	@Test

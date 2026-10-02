@@ -20,8 +20,11 @@ import jabaclass.settlement.domain.model.payout.PayoutBatch;
 import jabaclass.settlement.domain.model.payout.PayoutItem;
 import jabaclass.settlement.domain.model.payout.PayoutItem.Status;
 import jabaclass.settlement.domain.model.payout.PayoutObservation;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange;
+import jabaclass.settlement.domain.model.payout.PayoutStatusChange.Source;
 import jabaclass.settlement.domain.model.settlement.SettlementStatus;
 import jabaclass.settlement.domain.repository.PayoutRepository;
+import jabaclass.settlement.domain.repository.PayoutStatusHistory;
 import lombok.RequiredArgsConstructor;
 
 @Service
@@ -35,6 +38,7 @@ public class PayoutObservationService {
 	private final PayoutSubmissionRepository ids;
 	private final PayoutSettlementTransitions settlements;
 	private final PayoutPolicy policy;
+	private final PayoutStatusHistory history;
 
 	@Transactional
 	public void recordRecoveryPage(Claim claim, List<PayoutObservation> results, Instant now) {
@@ -47,7 +51,7 @@ public class PayoutObservationService {
 			.collect(Collectors.toMap(PayoutItem::getRefPayoutId, Function.identity()));
 		List<ObservationMatch> matches = results.stream()
 			.filter(result -> byReference.containsKey(result.refPayoutId()))
-			.map(result -> new ObservationMatch(byReference.get(result.refPayoutId()), result))
+			.map(result -> new ObservationMatch(byReference.get(result.refPayoutId()), result, Source.RECOVERY_LIST, null))
 			.toList();
 		Map<String, UUID> owners = findOwners(matches);
 		for (ObservationMatch match : matches) {
@@ -60,6 +64,11 @@ public class PayoutObservationService {
 
 	@Transactional
 	public Result observe(String scope, PayoutObservation result, Instant now) {
+		return observe(scope, result, now, Source.PROVIDER_LOOKUP, null);
+	}
+
+	@Transactional
+	public Result observe(String scope, PayoutObservation result, Instant now, Source source, String eventId) {
 		UUID batchId = store.findBatchByReference(result.refPayoutId(), result.id());
 		if (batchId == null) {
 			return Result.UNMATCHED;
@@ -74,7 +83,7 @@ public class PayoutObservationService {
 		List<PayoutItem> items = store.items(batchId);
 		for (PayoutItem item : items) {
 			if (referencesItem(item, result)) {
-				ObservationMatch match = new ObservationMatch(item, result);
+				ObservationMatch match = new ObservationMatch(item, result, source, eventId);
 				Result applied = apply(batch, match, findOwners(List.of(match)), now);
 				if (applied == Result.APPLIED) {
 					acceptIfAllKnown(batch, items);
@@ -114,7 +123,10 @@ public class PayoutObservationService {
 		if (item.getStatus() == Status.PROCESSING && result.status() == Status.ACCEPTED) {
 			item.deferCheck(policy.checkAt(now));
 		} else if (!item.getStatus().isTerminal()) {
+			Status previous = item.getStatus();
 			applyStatus(item, result, now);
+			history.record(new PayoutStatusChange(item.getId(), previous, item.getStatus(), match.source(),
+				result.errorCode() == null ? result.providerStatus() : result.errorCode(), match.eventId(), now));
 			owners.put(result.id(), item.getId());
 		}
 		return Result.APPLIED;
@@ -160,7 +172,7 @@ public class PayoutObservationService {
 
 	public enum Result { APPLIED, UNMATCHED, MANUAL_REVIEW }
 
-	private record ObservationMatch(PayoutItem item, PayoutObservation result) {
+	private record ObservationMatch(PayoutItem item, PayoutObservation result, Source source, String eventId) {
 		boolean matchesRequest() {
 			return result.hasRequiredEvidence() && item.matches(result);
 		}

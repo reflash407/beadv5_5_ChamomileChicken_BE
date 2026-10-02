@@ -46,6 +46,7 @@ import jabaclass.payment.domain.model.Payment;
 import jabaclass.payment.domain.model.PaymentMethod;
 import jabaclass.payment.domain.model.PaymentStatus;
 import jabaclass.payment.domain.repository.PaymentRepository;
+import jabaclass.payment.domain.repository.PaymentStatusHistory;
 import jabaclass.payment.infrastructure.outbox.OutboxRepository;
 import jabaclass.payment.infrastructure.outbox.PaymentEventAdapter;
 import jabaclass.payment.presentation.controller.PaymentController;
@@ -83,7 +84,8 @@ class PaymentTest {
 		stored = new AtomicReference<>();
 		ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 		PaymentEventPort events = new PaymentEventAdapter(outbox, mapper);
-		PaymentConfirmHandler confirmHandler = new PaymentConfirmHandler(repository, events);
+		PaymentStatusHistory history = mock(PaymentStatusHistory.class);
+		PaymentConfirmHandler confirmHandler = new PaymentConfirmHandler(repository, events, history);
 		PaymentCancellationService refunds = new PaymentCancellationService(repository, gateway, mock(PaymentCancellationHandler.class));
 		service = new PaymentService(
 			repository,
@@ -92,7 +94,8 @@ class PaymentTest {
 			events,
 			confirmHandler,
 			refunds,
-			new PaymentReconciliationService(repository, gateway, confirmHandler)
+			new PaymentReconciliationService(repository, gateway, confirmHandler),
+			history
 		);
 		when(repository.findByOrderId(any())).thenAnswer(i -> Optional.ofNullable(stored.get()));
 		when(repository.findById(any())).thenAnswer(i -> Optional.ofNullable(stored.get()));

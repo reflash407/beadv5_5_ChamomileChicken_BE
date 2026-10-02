@@ -11,7 +11,9 @@ import jabaclass.payment.common.error.PaymentErrorCode;
 import jabaclass.payment.common.error.PaymentException;
 import jabaclass.payment.domain.model.Payment;
 import jabaclass.payment.domain.model.PaymentStatus;
+import jabaclass.payment.domain.model.PaymentStatusChange.Reason;
 import jabaclass.payment.domain.repository.PaymentRepository;
+import jabaclass.payment.domain.repository.PaymentStatusHistory;
 import jabaclass.payment.presentation.dto.response.PaymentResponseDto;
 import lombok.RequiredArgsConstructor;
 
@@ -22,34 +24,46 @@ public class PaymentConfirmHandler {
 
 	private final PaymentRepository paymentRepository;
 	private final PaymentEventPort paymentEventPort;
+	private final PaymentStatusHistory history;
 
 	@Transactional
 	public void beginConfirm(UUID paymentId, String paymentKey) {
-		findPaymentOrThrow(paymentId).beginConfirm(paymentKey);
+		Payment payment = findPaymentOrThrow(paymentId);
+		PaymentStatus previous = payment.getStatus();
+		payment.beginConfirm(paymentKey);
+		history.recordPayment(payment, previous, Reason.APPROVAL_REQUESTED, null);
 	}
 
 	@Transactional
-	public void onFailure(UUID paymentId) {
+	public void onFailure(UUID paymentId, String providerStatus) {
 		Payment payment = findPaymentOrThrow(paymentId);
-		if (payment.getStatus() == PaymentStatus.FAILED) {
+		PaymentStatus previous = payment.getStatus();
+		if (previous == PaymentStatus.FAILED || previous == PaymentStatus.PAID
+			|| previous == PaymentStatus.CANCELLED || previous == PaymentStatus.EXPIRED) {
 			return;
 		}
 
 		payment.markFailed();
+		history.recordPayment(payment, previous, Reason.PG_STATUS_CONFIRMED, providerStatus);
 		paymentEventPort.failed(payment);
 	}
 
 	@Transactional
-	public void unknown(UUID paymentId) {
-		findPaymentOrThrow(paymentId).markUnknown();
+	public void unknown(UUID paymentId, Reason reason) {
+		Payment payment = findPaymentOrThrow(paymentId);
+		PaymentStatus previous = payment.getStatus();
+		payment.markUnknown();
+		history.recordPayment(payment, previous, reason, null);
 	}
 
 	@Transactional
 	public PaymentResponseDto confirmed(UUID paymentId, String paymentKey, LocalDateTime approvedAt) {
 		Payment payment = findPaymentOrThrow(paymentId);
 		if (!payment.isDone()) {
+			PaymentStatus previous = payment.getStatus();
 			payment.markDone(paymentKey);
 			payment.recordApprovedAt(approvedAt);
+			history.recordPayment(payment, previous, Reason.PG_STATUS_CONFIRMED, "DONE");
 			paymentEventPort.completed(payment);
 		}
 		return PaymentResponseDto.from(payment);
@@ -60,6 +74,7 @@ public class PaymentConfirmHandler {
 		Payment payment = findPaymentOrThrow(paymentId);
 		if (payment.getStatus() == PaymentStatus.READY) {
 			payment.expire();
+			history.recordPayment(payment, PaymentStatus.READY, Reason.PAYMENT_DEADLINE_PASSED, null);
 			paymentEventPort.expired(payment);
 		}
 		return PaymentResponseDto.from(payment);

@@ -152,6 +152,14 @@ SSL / HTTPS 연결 구조는 `k3s-ssl-ingress.md`에서 별도로 다룹니다.
 - 검색 및 색인
 - 현재는 `product-service`가 직접 의존합니다.
 
+## 서비스별 데이터베이스와 정산 배치
+
+개발용 PostgreSQL은 한 인스턴스에서 서비스별 DB와 로그인 역할을 초기화한다. Gateway는 DB에 접속하지 않으며 정산 API와 정산 배치는 정산 DB를 공유한다. AI DB에는 `vector` 확장이 필요하다. Kubernetes에서는 서비스별 Secret의 `DB_URL`, `DB_USER`, `DB_PASSWORD`를 해당 DB에 맞게 설정한다.
+
+로컬에서는 `docker compose up -d`로 인프라를 먼저 시작한다. Java 21로 애플리케이션 JAR을 빌드한 뒤 `docker compose --profile apps up -d --build`로 서비스를 실행한다. 컨테이너와 호스트에서 사용하는 주소는 [.env.example](../../.env.example)과 [Compose 설정](../../docker-compose.yml)에서 확인할 수 있다.
+
+정산 배치는 [실행 명령](../06_settlement/settlement.md#배치-실행)을 지정해 별도 프로세스로 시작한다. Kubernetes에서는 [정산 배치 Job 템플릿](../../.github/k3s/settlement-batch-job.yml)에 배치 이미지, 명령, 실행 월을 지정한다. 실행 전에 정산 스키마와 Spring Batch 메타데이터 스키마를 준비한다.
+
 ## 7. 서비스 설정 주입 구조
 
 애플리케이션 서비스는 대부분 같은 방식으로 설정을 주입받습니다.

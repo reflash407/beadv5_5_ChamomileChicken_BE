@@ -258,3 +258,13 @@ Prometheus target 상태는 Grafana 또는 Prometheus UI에서 `Targets` 화면�
 - `monitoring-values.yaml`의 static target: 다른 서버에서 NodePort로 수집할 때 사용할 수 있습니다.
 
 현재처럼 모니터링과 서비스가 서로 다른 서버에 있다면, `prometheus-scrape-config.yaml`은 그대로 쓰기 어렵고 static target 방식이나 별도 네트워크/RBAC 구성이 필요합니다.
+
+## 정산 배치 실패 알림
+
+Loki는 배치 종료 로그에서 작업 이름과 실행 ID, 상태를 읽는다. Alertmanager는 이를 Slack으로 전달한다. `runId`로 실행 로그를 모으고 `jobExecutionId`를 Spring Batch 실행 이력과 대조할 수 있다.
+
+- [Loki 경보 규칙](../../monitoring/settlement-batch/loki.rules.example.yml)
+- [Alertmanager 설정 예시](../../monitoring/settlement-batch/alertmanager.example.yml)
+- [Slack 알림 템플릿](../../monitoring/settlement-batch/settlement-batch-slack.tmpl)
+
+배치 리스너가 시작되기 전에 실패하거나 종료 로그를 남기기 전에 프로세스가 중단되는 경우는 실행 환경의 종료 코드와 스케줄러 이력에서 확인한다.

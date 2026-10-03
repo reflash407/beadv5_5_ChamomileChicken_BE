@@ -11,9 +11,8 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import jabaclass.settlement.domain.model.payout.PayoutObservation;
 import jabaclass.settlement.domain.model.payout.PayoutItem;
-import jabaclass.settlement.domain.model.payout.PayoutItem.Status;
+import jabaclass.settlement.domain.model.payout.PayoutObservation;
 import jabaclass.settlement.domain.repository.PayoutRepository;
 import lombok.RequiredArgsConstructor;
 

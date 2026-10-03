@@ -36,7 +36,8 @@ public class PaymentEventsConsumer {
 	public void consume(ConsumerRecord<String, String> record) {
 		Header eventTypeHeader = record.headers().lastHeader("eventType");
 		if (eventTypeHeader == null) {
-			log.warn("payment.events 헤더 누락. key={}, message={}", record.key(), record.value());
+			log.warn("결제 이벤트 유형 헤더 누락. topic={} partition={} offset={}",
+				record.topic(), record.partition(), record.offset());
 			return;
 		}
 		String eventType = new String(eventTypeHeader.value(), StandardCharsets.UTF_8);

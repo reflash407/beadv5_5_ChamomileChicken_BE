@@ -350,14 +350,14 @@ def main():
     benchmark = job3_benchmark(project, args.timeout, args.delay_ms)
     order = args.workers
     max_parallelism = max(16, max(order))
-    artifacts = [ROOT / "service/settlement/api/build/libs/settlement-api.jar",
-                 ROOT / "service/settlement/batch/build/libs/settlement-batch.jar",
+    artifacts = [ROOT / "service/settlement/api/build/libs/settlement-api-benchmark.jar",
+                 ROOT / "service/settlement/batch/build/libs/settlement-batch-benchmark.jar",
                  *sorted((ROOT / "service/toss-payout-mock/build/libs").glob("*.jar"))]
     print(f"Results: {directory}\nDocker project: {project}", flush=True)
     current = directory
     try:
         if len(artifacts) != 3 or not all(path.is_file() for path in artifacts):
-            raise ValueError("Build the JARs first with ./gradlew :service:settlement:bootJar :service:toss-payout-mock:bootJar")
+            raise ValueError("Build the JARs first with ./gradlew :service:settlement:benchmarkBootJar :service:toss-payout-mock:bootJar")
         save_json(directory / "manifest.json", {
             "month": month, "sellers": args.sellers, "workers": order, "repeat": args.repeat,
             "mock_delay_ms": args.delay_ms, "request_interval_ms": args.request_interval_ms,

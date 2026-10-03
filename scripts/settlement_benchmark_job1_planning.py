@@ -33,7 +33,7 @@ ANALYZE settlements;
 
 
 def compile_probe(benchmark, directory, log):
-    jar = ROOT / "service/settlement/batch/build/libs/settlement-batch.jar"
+    jar = ROOT / "service/settlement/batch/build/libs/settlement-batch-benchmark.jar"
     with ZipFile(jar) as archive:
         members = [name for name in archive.namelist() if name.startswith(("BOOT-INF/classes/", "BOOT-INF/lib/"))]
         archive.extractall(directory, members)
@@ -116,7 +116,7 @@ def main():
     current = directory
     try:
         with TemporaryDirectory(prefix="job1-planning-probe-") as temporary:
-            benchmark.run(["./gradlew", ":service:settlement:bootJar"], log=directory / "gradle-build.log")
+            benchmark.run(["./gradlew", ":service:settlement:benchmarkBootJar"], log=directory / "gradle-build.log")
             classpath = compile_probe(benchmark, Path(temporary), directory / "javac.log")
             benchmark.run([*benchmark.compose, "build", "settlement"], log=directory / "docker-build.log")
 

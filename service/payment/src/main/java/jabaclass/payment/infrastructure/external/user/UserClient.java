@@ -10,6 +10,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import jabaclass.payment.application.port.external.UserPort;
@@ -29,55 +30,20 @@ public class UserClient implements UserPort {
 
 	@Override
 	public void increaseDeposit(UUID userId, BigDecimal amount, UUID paymentId) {
-
 		String url = baseUrl + "/api/v1/deposits/internal/users/" + userId + "/deposit";
-
 		HttpHeaders headers = new HttpHeaders();
 		headers.setContentType(MediaType.APPLICATION_JSON);
+		IncreaseDepositRequestDto body = new IncreaseDepositRequestDto(amount, paymentId);
+		HttpEntity<IncreaseDepositRequestDto> request = new HttpEntity<>(body, headers);
 
-		IncreaseDepositRequestDto body =
-			new IncreaseDepositRequestDto(amount, paymentId);
-
-		HttpEntity<IncreaseDepositRequestDto> request =
-			new HttpEntity<>(body, headers);
-
-		ResponseEntity<Void> response =
-			restTemplate.exchange(
-				url,
-				HttpMethod.PUT,
-				request,
-				Void.class
-			);
-
+		ResponseEntity<Void> response;
+		try {
+			response = restTemplate.exchange(url, HttpMethod.PUT, request, Void.class);
+		} catch (RestClientException exception) {
+			throw new PaymentException(PaymentErrorCode.USER_DEPOSIT_INCREASE_FAILED, exception);
+		}
 		if (!response.getStatusCode().is2xxSuccessful()) {
 			throw new PaymentException(PaymentErrorCode.USER_DEPOSIT_INCREASE_FAILED);
-		}
-	}
-
-	@Override
-	public void refundDeposit(UUID userId, BigDecimal amount, UUID paymentId) {
-
-		String url = baseUrl + "/api/v1/deposits/internal/users/" + userId + "/refund";
-
-		HttpHeaders headers = new HttpHeaders();
-		headers.setContentType(MediaType.APPLICATION_JSON);
-
-		IncreaseDepositRequestDto body =
-			new IncreaseDepositRequestDto(amount, paymentId);
-
-		HttpEntity<IncreaseDepositRequestDto> request =
-			new HttpEntity<>(body, headers);
-
-		ResponseEntity<Void> response =
-			restTemplate.exchange(
-				url,
-				HttpMethod.PUT,
-				request,
-				Void.class
-			);
-
-		if (!response.getStatusCode().is2xxSuccessful()) {
-			throw new PaymentException(PaymentErrorCode.USER_DEPOSIT_REFUND_FAILED);
 		}
 	}
 }

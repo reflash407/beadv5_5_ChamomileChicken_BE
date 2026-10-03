@@ -44,7 +44,10 @@ services:
   settlement:
     <<: *settlement-runtime
     image: ${COMPOSE_PROJECT_NAME:-jabaclass-benchmark}-settlement:latest
-    build: ./service/settlement/api
+    build:
+      context: ./service/settlement/api
+      args:
+        SETTLEMENT_JAR: settlement-api-benchmark.jar
     ports:
       - "127.0.0.1:${BENCH_SETTLEMENT_PORT:-19002}:9002"
     environment:
@@ -64,7 +67,10 @@ services:
   settlement-batch:
     <<: *settlement-runtime
     image: ${COMPOSE_PROJECT_NAME:-jabaclass-benchmark}-settlement-batch:latest
-    build: ./service/settlement/batch
+    build:
+      context: ./service/settlement/batch
+      args:
+        SETTLEMENT_JAR: settlement-batch-benchmark.jar
     profiles: [batch]
     environment:
       <<: *settlement-env

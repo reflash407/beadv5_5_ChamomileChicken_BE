@@ -1,7 +1,6 @@
 package jabaclass.settlement.infrastructure.batch.launcher;
 
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
@@ -34,9 +33,7 @@ import jabaclass.settlement.infrastructure.batch.lock.SettlementBatchLockManager
 import jabaclass.settlement.infrastructure.batch.lock.SettlementCalculationRunLock;
 import jabaclass.settlement.infrastructure.batch.reader.SettlementCalculationWindow;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class SettlementBatchJobLauncher {
@@ -124,6 +121,7 @@ public class SettlementBatchJobLauncher {
 		boolean reconcileOnly = PayoutJobConfig.RECOVERY_JOB.equals(jobName);
 		String lockKey = reconcileOnly ? null : settlementBatchLockManager.createMonthlyLockKey(settlementMonth);
 		boolean acquired = false;
+		boolean handedOff = false;
 
 		try {
 			acquired = !reconcileOnly && settlementBatchLockManager.acquire(lockKey, job.getName(), settlementMonth);
@@ -145,7 +143,8 @@ public class SettlementBatchJobLauncher {
 				parameterBuilder.addString(LOCK_KEY_PARAMETER_NAME, lockKey, false);
 			}
 			if (requested.kind() != null) {
-				SettlementCalculationRunPlan plan = planRun(requested.kind(), settlementMonth, runId, options, requestedAt);
+				SettlementCalculationRunPlan plan = calculationRuns.begin(SettlementCalculationRunParameters.toRequest(
+					requested.kind(), settlementMonth, runId, options, requestedAt));
 				parameterBuilder
 					.addString("attemptId", UUID.randomUUID().toString())
 					.addString(SettlementCalculationWindow.BUSINESS_DATE_PARAMETER, plan.businessDate().toString(), false)
@@ -153,12 +152,13 @@ public class SettlementBatchJobLauncher {
 			} else if (requested.isCalculation()) {
 				JobExecution previous = jobRepository.getLastJobExecution(jobName, parameterBuilder.toJobParameters());
 				if (previous != null) {
-					requireOriginalWindow(previous.getJobParameters(), options.businessDate(), options.inputCutoffAt());
+					SettlementCalculationRunParameters.requireOriginalWindow(previous.getJobParameters(), options);
 					if (previous.getStatus() == BatchStatus.COMPLETED) {
-						releaseIfAcquired(acquired, lockKey);
 						return previous;
 					}
-					return jobOperator.restart(previous);
+					JobExecution restarted = jobOperator.restart(previous);
+					handedOff = true;
+					return restarted;
 				}
 				SettlementCalculationWindow window = SettlementCalculationWindow.resolve(
 					settlementMonth, options.businessDate(), options.inputCutoffAt(), requestedAt
@@ -169,72 +169,22 @@ public class SettlementBatchJobLauncher {
 			}
 
 			JobParameters jobParameters = parameterBuilder.toJobParameters();
-			return jobOperator.start(job, jobParameters);
+			JobExecution execution = jobOperator.start(job, jobParameters);
+			handedOff = true;
+			return execution;
 		} catch (BusinessException e) {
-			releaseIfAcquired(acquired, lockKey);
 			throw e;
-		} catch (JobExecutionAlreadyRunningException
-		         | JobRestartException
-		         | JobInstanceAlreadyCompleteException e) {
-			releaseIfAcquired(acquired, lockKey);
-			throw new BusinessException(SettlementBatchErrorCode.SETTLEMENT_BATCH_ALREADY_RUNNING);
-		} catch (InvalidJobParametersException
-		         | IllegalArgumentException
-		         | DateTimeParseException e) {
-			releaseIfAcquired(acquired, lockKey);
-			throw new BusinessException(
-				SettlementBatchErrorCode.SETTLEMENT_BATCH_PARAMETER_INVALID);
+		} catch (JobExecutionAlreadyRunningException | JobRestartException | JobInstanceAlreadyCompleteException e) {
+			throw new BusinessException(SettlementBatchErrorCode.SETTLEMENT_BATCH_ALREADY_RUNNING, e);
+		} catch (InvalidJobParametersException | IllegalArgumentException | DateTimeParseException e) {
+			throw new BusinessException(SettlementBatchErrorCode.SETTLEMENT_BATCH_PARAMETER_INVALID, e);
 		} catch (Exception e) {
-			releaseIfAcquired(acquired, lockKey);
-			log.error(
-				"[SETTLEMENT_BATCH] Job 실행 중 알 수 없는 예외 발생. jobName={}, settlementMonth={}",
-				job.getName(),
-				settlementMonth,
-				e
-			);
 			throw new BusinessException(requested.failureErrorCode(), e);
+		} finally {
+			if (acquired && !handedOff) {
+				settlementBatchLockManager.release(lockKey);
+			}
 		}
-	}
-
-	private SettlementCalculationRunPlan planRun(
-		Kind kind, String month, UUID runId, Options options, Instant requestedAt
-	) {
-		SettlementCalculationWindow window = SettlementCalculationWindow.resolve(
-			month, options.businessDate(), options.inputCutoffAt(), requestedAt);
-		Instant from = present(options.createdFrom()) ? OffsetDateTime.parse(options.createdFrom()).toInstant() : null;
-		UUID source = present(options.sourceRunId()) ? UUID.fromString(options.sourceRunId()) : null;
-		String reason = present(options.reason()) ? options.reason().strip() : null;
-		if (reason != null && reason.length() > 500) {
-			throw new BusinessException(SettlementBatchErrorCode.SETTLEMENT_BATCH_PARAMETER_INVALID, "사유는 500자 이하여야 합니다.");
-		}
-		return calculationRuns.begin(new SettlementCalculationRunService.Request(
-			runId, kind, month, window, present(options.businessDate()), present(options.inputCutoffAt()), from, source, reason));
-	}
-
-	private boolean present(String value) {
-		return value != null && !value.isBlank();
-	}
-
-	private void requireOriginalWindow(JobParameters original, String businessDate, String inputCutoffAt) {
-		boolean dateChanged = businessDate != null && !businessDate.isBlank()
-			&& !businessDate.equals(original.getString(SettlementCalculationWindow.BUSINESS_DATE_PARAMETER));
-		boolean cutoffChanged = inputCutoffAt != null && !inputCutoffAt.isBlank()
-			&& !OffsetDateTime.parse(inputCutoffAt).toInstant().toString()
-				.equals(original.getString(SettlementCalculationWindow.INPUT_CUTOFF_PARAMETER));
-		if (dateChanged || cutoffChanged) {
-			throw new BusinessException(
-				SettlementBatchErrorCode.SETTLEMENT_BATCH_PARAMETER_INVALID,
-				"같은 run-id의 처리 기준일과 적재 마감은 변경할 수 없습니다."
-			);
-		}
-	}
-
-	private void releaseIfAcquired(boolean acquired, String lockKey) {
-		if (!acquired) {
-			return;
-		}
-
-		settlementBatchLockManager.release(lockKey);
 	}
 
 	public record Options(String businessDate, String inputCutoffAt, String createdFrom, String sourceRunId, String reason) {

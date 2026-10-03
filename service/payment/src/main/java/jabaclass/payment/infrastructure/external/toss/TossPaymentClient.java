@@ -67,13 +67,18 @@ public class TossPaymentClient implements PaymentGatewayPort {
 	public GatewayPaymentResult lookup(String paymentKey) {
 		HttpHeaders headers = new HttpHeaders();
 		headers.setBasicAuth(secretKey, "");
-		String responseBody = restTemplate.exchange(
-			"https://api.tosspayments.com/v1/payments/{key}",
-			HttpMethod.GET,
-			new HttpEntity<>(headers),
-			String.class,
-			paymentKey
-		).getBody();
+		String responseBody;
+		try {
+			responseBody = restTemplate.exchange(
+				"https://api.tosspayments.com/v1/payments/{key}",
+				HttpMethod.GET,
+				new HttpEntity<>(headers),
+				String.class,
+				paymentKey
+			).getBody();
+		} catch (RestClientException exception) {
+			throw new PaymentException(PaymentErrorCode.PG_LOOKUP_FAILED, exception);
+		}
 		return tossPaymentResponseMapper.map(responseBody);
 	}
 

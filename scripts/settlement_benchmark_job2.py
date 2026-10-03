@@ -518,7 +518,7 @@ def main():
         manifest["docker_vm_arch_cpus_mem_bytes"] = benchmark.run(
             ["docker", "info", "--format", "{{.Architecture}} {{.NCPU}} {{.MemTotal}}"])
         save_json(directory / "manifest.json", manifest)
-        benchmark.run(["./gradlew", ":service:settlement:bootJar"], log=directory / "gradle-build.log")
+        benchmark.run(["./gradlew", ":service:settlement:benchmarkBootJar"], log=directory / "gradle-build.log")
         benchmark.run([*benchmark.compose, "--profile", "batch", "build", "settlement", "settlement-batch"],
                       log=directory / "docker-build.log")
         for plan_number, plan in enumerate(plans, start=1):

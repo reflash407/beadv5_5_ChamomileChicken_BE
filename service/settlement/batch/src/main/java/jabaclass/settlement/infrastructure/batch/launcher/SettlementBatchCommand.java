@@ -56,8 +56,9 @@ public class SettlementBatchCommand {
 			log.error("정산 배치에 --settlement.batch.job과 --settlement.batch.month가 필요합니다.");
 			return 1;
 		}
+		String executionRunId = runId.isBlank() ? UUID.randomUUID().toString() : runId;
 		try {
-			UUID executionId = runId.isBlank() ? UUID.randomUUID() : UUID.fromString(runId);
+			UUID executionId = UUID.fromString(executionRunId);
 			JobExecution execution = launcher.startRequestedJob(job, executionMonth, executionId,
 				new SettlementBatchJobLauncher.Options(businessDate, inputCutoffAt, createdFrom, sourceRunId, reason));
 			System.out.printf("[SETTLEMENT_BATCH_RESULT] %s%n", objectMapper.writeValueAsString(
@@ -65,9 +66,10 @@ public class SettlementBatchCommand {
 			return execution.getStatus() == BatchStatus.COMPLETED ? 0 : 1;
 		} catch (Exception e) {
 			log.error(
-				"정산 배치 실행 실패. job={} month={}",
+				"정산 배치 실행 실패. job={} month={} runId={}",
 				job,
-				month,
+				executionMonth,
+				executionRunId,
 				e
 			);
 			return 1;

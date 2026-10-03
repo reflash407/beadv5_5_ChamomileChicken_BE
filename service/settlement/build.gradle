@@ -1,3 +1,9 @@
+import org.springframework.boot.gradle.tasks.bundling.BootJar
+
+plugins {
+    id 'org.springframework.boot' version '4.0.4' apply false
+}
+
 subprojects {
     group = 'hellojpa'
     version = '0.0.1-SNAPSHOT'
@@ -18,6 +24,35 @@ subprojects {
     tasks.named('test') {
         useJUnitPlatform()
     }
+
+    pluginManager.withPlugin('org.springframework.boot') {
+        sourceSets {
+            benchmark {
+                compileClasspath += sourceSets.main.output
+                runtimeClasspath += sourceSets.main.output
+            }
+            test {
+                compileClasspath += sourceSets.benchmark.output
+                runtimeClasspath += sourceSets.benchmark.output
+            }
+        }
+
+        configurations {
+            benchmarkImplementation.extendsFrom(implementation)
+            benchmarkRuntimeOnly.extendsFrom(runtimeOnly)
+            benchmarkCompileOnly.extendsFrom(compileOnly)
+            benchmarkAnnotationProcessor.extendsFrom(annotationProcessor)
+        }
+
+        tasks.register('benchmarkBootJar', BootJar) {
+            group = 'build'
+            description = 'Builds the settlement JAR with local benchmark fixtures.'
+            archiveFileName = "settlement-${project.name}-benchmark.jar"
+            mainClass.convention(tasks.named('bootJar', BootJar).flatMap { it.mainClass })
+            targetJavaVersion.convention(tasks.named('bootJar', BootJar).flatMap { it.targetJavaVersion })
+            classpath(sourceSets.main.runtimeClasspath, sourceSets.benchmark.output)
+        }
+    }
 }
 
 tasks.named('test') {
@@ -30,6 +65,12 @@ tasks.named('test') {
 
 tasks.register('bootJar') {
     group = 'build'
-    description = 'Builds both settlement executable JARs for local benchmarking.'
+    description = 'Builds both settlement runtime JARs.'
     dependsOn ':service:settlement:api:bootJar', ':service:settlement:batch:bootJar'
+}
+
+tasks.register('benchmarkBootJar') {
+    group = 'build'
+    description = 'Builds both settlement JARs for local benchmarking.'
+    dependsOn ':service:settlement:api:benchmarkBootJar', ':service:settlement:batch:benchmarkBootJar'
 }

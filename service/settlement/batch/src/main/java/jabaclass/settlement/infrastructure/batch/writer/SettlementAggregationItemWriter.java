@@ -22,7 +22,7 @@ public class SettlementAggregationItemWriter implements ItemWriter<UUID> {
 	@Override
 	public void write(Chunk<? extends UUID> chunk) {
 		SettlementAggregationResult result = aggregation.aggregate(month, List.copyOf(chunk.getItems()));
-		log.info(
+		log.debug(
 			"[SETTLEMENT_AGGREGATION] month={} finalized={} skipped={}",
 			month,
 			result.finalized(),

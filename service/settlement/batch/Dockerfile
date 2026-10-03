@@ -1,7 +1,8 @@
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-COPY build/libs/settlement-batch.jar app.jar
+ARG SETTLEMENT_JAR=settlement-batch.jar
+COPY build/libs/${SETTLEMENT_JAR} app.jar
 
 ENV SPRING_PROFILES_ACTIVE=prod
 

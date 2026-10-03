@@ -320,7 +320,7 @@ class Benchmark:
     def initialize_batch_metadata(self):
         if self.sql("SELECT to_regclass('public.batch_job_instance') IS NOT NULL;") == "t":
             return
-        batch_jar = ROOT / "service" / "settlement" / "batch" / "build" / "libs" / "settlement-batch.jar"
+        batch_jar = ROOT / "service" / "settlement" / "batch" / "build" / "libs" / "settlement-batch-benchmark.jar"
         with ZipFile(batch_jar) as executable:
             batch_core = next(name for name in executable.namelist()
                               if name.startswith("BOOT-INF/lib/spring-batch-core-") and name.endswith(".jar"))
@@ -803,9 +803,9 @@ def main():
         host = benchmark.run(["docker", "info", "--format", "{{.Architecture}} {{.NCPU}} {{.MemTotal}}"])
         manifest["docker_vm_arch_cpus_mem_bytes"] = host
         save_json(directory / "manifest.json", manifest)
-        benchmark.run(["./gradlew", ":service:settlement:bootJar"], log=directory / "gradle-build.log")
+        benchmark.run(["./gradlew", ":service:settlement:benchmarkBootJar"], log=directory / "gradle-build.log")
         manifest["jar_sha256"] = {
-            module: file_sha256(ROOT / f"service/settlement/{module}/build/libs/settlement-{module}.jar")
+            module: file_sha256(ROOT / f"service/settlement/{module}/build/libs/settlement-{module}-benchmark.jar")
             for module in ("api", "batch")
         }
         save_json(directory / "manifest.json", manifest)

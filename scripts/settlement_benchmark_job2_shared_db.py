@@ -820,7 +820,7 @@ def main():
         benchmark.run(["docker", "info", "--format", "{{.Architecture}} {{.NCPU}} {{.MemTotal}}"],
                       log=directory / "docker-host.txt")
         benchmark.run(["docker", "pull", args.k6_image], log=directory / "k6-image.log", timeout=120)
-        benchmark.run(["./gradlew", ":service:settlement:bootJar"], log=directory / "gradle-build.log")
+        benchmark.run(["./gradlew", ":service:settlement:benchmarkBootJar"], log=directory / "gradle-build.log")
         benchmark.run([*benchmark.compose, "--profile", "batch", "build", "settlement", "settlement-batch"],
                       log=directory / "docker-build.log")
         current = directory / "prepare"

@@ -17,7 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @Component
-//@Profile({"dev", "prod"})
 @Profile("dev")
 @RequiredArgsConstructor
 public class DevSettlementPromotionInitializer implements ApplicationRunner {
@@ -27,9 +26,9 @@ public class DevSettlementPromotionInitializer implements ApplicationRunner {
 	@Override
 	@Transactional
 	public void run(ApplicationArguments args) {
-		if (settlementPromotionJpaRepository.count() > 0) {
-			log.info("SettlementPromotion 시드 생략: 기존 프로모션이 이미 존재합니다. count={}",
-				settlementPromotionJpaRepository.count());
+		long existingPromotions = settlementPromotionJpaRepository.count();
+		if (existingPromotions > 0) {
+			log.debug("개발 프로모션 시드 생략. count={}", existingPromotions);
 			return;
 		}
 

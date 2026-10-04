@@ -181,7 +181,7 @@ Redis 또는 CB 장애 시 인증 없이 통과하며, 이 경로는 인증이 �
 
 ### WhitelistService — 화이트리스트 (JWT 불필요 경로)
 
-`GatewayRulesProperties`에서 직접 조회한다. DB I/O와 캐시가 없으므로 정책 변경이 즉시 반영된다.
+`GatewayRulesProperties`에서 직접 조회한다. 요청마다 로드된 정책을 조회한다. 정책을 바꿀 때는 사용 환경의 게이트웨이 설정을 갱신해 적용한다.
 
 | Method | Path | 설명 |
 |--------|------|------|
@@ -204,11 +204,13 @@ Redis 또는 CB 장애 시 인증 없이 통과하며, 이 경로는 인증이 �
 
 ---
 
+지급대행 콜백 `POST /api/v1/settlements/webhooks/toss-payout`은 사용자 JWT 대신 정산 API에서 수신 서명을 확인한다.
+
 ### RbacService — 역할 기반 접근 제어
 
-`GatewayRulesProperties`에서 직접 조회한다. DB I/O와 캐시가 없으므로 정책 변경이 즉시 반영된다.
+`GatewayRulesProperties`에서 직접 조회한다. 요청마다 로드된 정책을 조회한다. 정책을 바꿀 때는 사용 환경의 게이트웨이 설정을 갱신해 적용한다.
 
-**매칭 로직**: 경로 패턴이 일치하는 모든 정책 중 **패턴 길이 기준 내림차순 정렬** 후 가장 구체적인 정책 하나를 선택한다.
+**매칭 로직**: 경로 패턴이 일치하는 모든 정책 중 **`AntPathMatcher`의 구체성 순서** 후 가장 구체적인 정책 하나를 선택한다.
 - 정책이 없는 경로: 통과 (인증만 되면 허용)
 - 정책이 있는 경로: `allowedRoles`에 포함된 경우만 허용
 
@@ -223,12 +225,16 @@ Redis 또는 CB 장애 시 인증 없이 통과하며, 이 경로는 인증이 �
 | DELETE | /api/v1/products/*/schedules/* | SELLER,ADMIN | 일정 삭제 |
 | PUT | /api/v1/users/me/seller-settlement-account | SELLER,ADMIN | 판매자 정산계좌 수정 |
 | GET | /api/v1/settlements | SELLER,ADMIN | 정산 목록 조회 |
-| GET | /api/v1/settlements/ready | SELLER,ADMIN | READY 정산 목록 |
+| GET | /api/v1/settlements/ready | SELLER,ADMIN | CREATED 정산 목록 |
 | GET | /api/v1/settlements/* | SELLER,ADMIN | 정산 단건 조회 |
 | GET | /api/v1/settlements/me | SELLER,ADMIN | 판매자 정산 목록 조회 |
 | GET | /api/v1/settlements/me/*/details | SELLER,ADMIN | 판매자 정산 상세 항목 조회 |
-| POST | /api/v1/internal-batch/settlements/calculate | ADMIN | 정산 계산 배치 수동 실행 |
-| POST | /api/v1/internal-batch/settlements/transfer | ADMIN | 정산 송금 배치 수동 실행 |
+| GET | /api/v1/settlements/me/*/fees | SELLER,ADMIN | 판매자 수수료 명세 조회 |
+| GET | /api/v1/settlements/me/report | SELLER,ADMIN | 판매자 기간 통계 조회 |
+| GET | /api/v1/settlements/me/report/rows | SELLER,ADMIN | 기간 통계 목록 조회 |
+| GET | /api/v1/internal-batch/settlements/*/transfer-attempts | ADMIN | 송금 시도 이력 조회 |
+| POST | /api/v1/internal-batch/settlements/*/transfer-check | ADMIN | 기록된 송금 상태 조회 |
+| POST | /api/v1/internal-batch/settlements/*/transfer-retry | ADMIN | 다음 배치에서 재지급할 건 등록 |
 | GET | /api/v1/admins/** | ADMIN | 어드민 조회 |
 | POST | /api/v1/admins/** | ADMIN | 어드민 등록 |
 | PATCH | /api/v1/admins/** | ADMIN | 어드민 수정 |

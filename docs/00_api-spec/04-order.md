@@ -86,12 +86,7 @@
 
 **Query Parameters**: `status` (OrderStatus, 선택)
 
-**Response** `200 OK`
-```json
-{
-  "data": [ ]
-}
-```
+**Response** `200 OK`. 응답 본문은 주문 배열이다.
 
 ---
 
@@ -114,20 +109,21 @@
 
 ### GET `/api/v1/orders/{orderId}/refund-info`
 
-환불 완료된 주문의 클래스 시작일, 환불 처리일, 환불 비율을 조회합니다.
+취소 ID와 상태(`PROCESSING`, `COMPLETED`, `FAILED`), 환불 비율, PG 및 예치금 환불액을 조회한다.
 
 **Response** `200 OK`
 ```json
 {
-  "data": {
-    "orderId": "uuid",
-    "classStartDate": "2024-06-01",
-    "refundProcessedAt": "2024-05-20T10:00:00",
-    "refundRate": 0.5,
-    "paymentRefundAmount": 15000,
-    "depositRefundAmount": 5000,
-    "totalRefundAmount": 20000
-  }
+  "orderId": "uuid",
+  "classStartDate": "2026-09-27",
+  "refundProcessedAt": "2026-09-25T10:00:00",
+  "refundRate": 0.5,
+  "paymentRefundAmount": 15000,
+  "depositRefundAmount": 5000,
+  "totalRefundAmount": 20000,
+  "cancellationId": "uuid",
+  "status": "COMPLETED",
+  "sellerGrossReversalAmount": 20000
 }
 ```
 
@@ -135,14 +131,12 @@
 
 ### GET `/api/v1/orders/{orderId}/payment-amount/validate`
 
-**Query Parameters**: `amount` (BigDecimal)
+필수 파라미터는 `paymentId`(UUID), `userId`(UUID), `amount`(BigDecimal)다.
 
 **Response** `200 OK`
 ```json
 {
-  "data": {
-    "valid": true
-  }
+  "valid": true
 }
 ```
 

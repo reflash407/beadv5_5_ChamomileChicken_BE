@@ -65,28 +65,14 @@ DepositController.increaseDeposit()
 
 ## 3. 예치금 사용 흐름
 
-**트리거:** Order 서비스가 주문 생성 시 내부 API 호출
+주문은 `POST /api/v1/deposits/internal/holds`를 호출해 `orderId`, `userId`, 사용할 금액과 `paymentDeadline`을 보낸다. User는 가용 잔액을 검사하고 같은 트랜잭션에서 잔액과 `deposit_holds`를 갱신한다. 같은 주문의 재요청은 기존 보류와 금액을 확인한다.
 
-```
-POST /api/v1/deposits/use
-  { userId: UUID, depositAmount: BigDecimal }
-
-DepositRestController.useDeposit()
-  → DepositUseCase.use(userId, depositAmount)
-    → UseDepositService.use()
-        1. userRepository.findById(userId)
-        2. user.deductDeposit(amount)
-           └─ 잔액 부족 시: throw INSUFFICIENT_DEPOSIT (400)
-        3. DepositHistory.of(user, null, amount, PAYMENT)
-           history.updateStatus(COMPLETED)
-           depositHistoryRepository.save(history)
-  ← 200 OK { valid: true }
-```
-
-`@Version` Optimistic Lock이 동시 차감 경합을 방지한다.
-Order 서비스는 사용 전에 반드시 `/validate`로 잔액을 선검증한다.
-
----
+| 상태 | 의미 |
+| --- | --- |
+| `HELD` | 주문에 예치금을 확보함 |
+| `CAPTURED` | 결제 완료에 따른 확정 이벤트로 해당 보류를 사용 확정함 |
+| `RELEASED` | 실패 또는 만료된 주문의 보류액을 반환함 |
+| `REFUNDED` | 확정된 사용분의 정책상 환불액을 반환함 |
 
 ## 4. 예치금 환불 흐름
 
@@ -164,7 +150,15 @@ DepositRestController.validateDeposit()
 | 재시도 | FixedBackOff (1초 간격, 3회) |
 | 3회 초과 시 | DLQ 라우팅 (KafkaConsumerConfig) |
 
-**소비 이벤트:**
+**현재 주문의 보류 이벤트**
+
+| 이벤트 | 처리 |
+| --- | --- |
+| `ORDER_DEPOSIT_CAPTURE_REQUESTED` | 주문의 보류 예치금 사용 확정 |
+| `ORDER_DEPOSIT_RELEASE_REQUESTED` | 보류 예치금 해제 |
+| `ORDER_DEPOSIT_RETURN_REQUESTED` | 환불 확정 후 예치금 반환 |
+
+**이전 주문 이벤트 호환 처리**
 
 | `eventType` 헤더 | 처리 |
 |-----------------|------|
@@ -245,6 +239,8 @@ DepositUseCase (interface)
 | `PUT` | `/api/v1/deposits/internal/users/{userId}/deposit` | Payment 서비스 | 예치금 충전 |
 | `PUT` | `/api/v1/deposits/internal/users/{userId}/refund` | 내부 직접 호출 | 예치금 환불 (HTTP) |
 | `POST` | `/api/v1/deposits/validate` | Order 서비스 | 잔액 검증 |
-| `POST` | `/api/v1/deposits/use` | Order 서비스 | 예치금 차감 |
+| `POST` | `/api/v1/deposits/use` | 기존 내부 클라이언트 | 예치금 직접 차감 |
+| `POST` | `/api/v1/deposits/internal/holds` | Order 서비스 | 주문 ID로 예치금 보류 |
+| `GET` | `/api/v1/deposits/internal/holds/{orderId}` | 내부 서비스 | 주문별 보류 상태 조회 |
 
 전체 request/response 스키마는 [01. User Service API 명세](../00_api-spec/01-user.md)를 참고한다.

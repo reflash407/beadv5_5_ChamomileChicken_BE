@@ -39,7 +39,7 @@ public class SettlementController implements SettlementApi {
 	}
 
 	/**
-	 * 특정 월 READY 상태 정산 목록 조회
+	 * 특정 월 CREATED 상태 정산 목록 조회
 	 * 예: /api/v1/settlements/ready?month=2026-03
 	 */
 	@GetMapping("/ready")

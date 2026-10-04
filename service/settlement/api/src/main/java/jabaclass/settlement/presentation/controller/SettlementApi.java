@@ -49,15 +49,15 @@ public interface SettlementApi {
 	);
 
 	@Operation(
-		summary = "월별 READY 정산 목록 조회",
+		summary = "월별 CREATED 정산 목록 조회",
 		description = """
-			특정 월의 READY 상태 정산 목록만 조회합니다.
+			특정 월의 CREATED 상태 정산 목록만 조회합니다.
 			- 송금 대기 중인 정산 확인용입니다.
 			"""
 	)
 	@ApiResponse(
 		responseCode = "200",
-		description = "READY 정산 목록 조회 성공",
+		description = "CREATED 정산 목록 조회 성공",
 		content = @Content(array = @ArraySchema(schema = @Schema(implementation = SettlementResponse.class)))
 	)
 	@ApiErrorSpecs({

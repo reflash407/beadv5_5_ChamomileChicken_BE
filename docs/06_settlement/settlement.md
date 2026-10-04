@@ -35,4 +35,4 @@ Redis 집계를 실행할 때는 `redis-aggregation` 프로필을 활성화한�
 - [정산 배치 로그와 알림](../12_k3s/k3s-monitoring.md#정산-배치-실패-알림)
 - [월 정산 부하 실험 스크립트](../../scripts/settlement_benchmark_job2_shared_db.py)
 
-[배치 흐름](batch-flow.md), [엔티티](entities.md), [서비스 API](api.md)는 모듈 분리 전 구조를 설명한다. [정산 대상 적재](target-ingestion.md)에서 원천 이벤트 흐름을 확인할 수 있다.
+[배치 흐름](batch-flow.md), [데이터와 상태](entities.md), [정산 대상 적재](target-ingestion.md)에서 단계별 처리와 복구 구성을 확인할 수 있다.

@@ -44,7 +44,8 @@ Gradle 기준 서비스 모듈은 아래와 같습니다.
 - `service:order`
 - `service:payment`
 - `service:product`
-- `service:settlement`
+- `service:settlement:api`
+- `service:settlement:batch`
 - `service:user`
 
 즉, 코드 구조와 K3s 배포 구조가 거의 1:1로 대응합니다.
@@ -162,33 +163,9 @@ SSL / HTTPS 연결 구조는 `k3s-ssl-ingress.md`에서 별도로 다룹니다.
 
 ## 7. 서비스 설정 주입 구조
 
-애플리케이션 서비스는 대부분 같은 방식으로 설정을 주입받습니다.
+공통 설정은 `common-config`, 공통 비밀값은 `common-secret`에서 읽는다. 서비스별 설정은 `<service>-config`, DB 연결과 자격 증명은 해당 서비스의 `<service>-secret`에 둔다. 정산 API와 정산 배치는 `settlement-secret`을 함께 사용한다.
 
-기본 규칙은 아래와 같습니다.
-
-- 공통 설정: `common-config`
-- 서비스별 설정: `<service>-config`
-- 공통 비밀값: `common-secret`
-- DB 비밀값: `db-secret`
-- 서비스별 비밀값: `<service>-secret`
-
-예시는 아래와 같습니다.
-
-- `admin-service`
-  - `common-config`
-  - `admin-config`
-  - `common-secret`
-  - `db-secret`
-  - `admin-secret`
-
-- `api-gateway-service`
-  - `common-config`
-  - `api-gateway-config`
-  - `common-secret`
-  - `db-secret`
-  - `api-gateway-secret`
-
-즉, 서비스별 설정 리소스 이름은 대부분 같은 규칙을 따릅니다.
+PostgreSQL 서버 초기화에는 `postgres-admin-secret`을 사용한다. Gateway는 서비스 DB 접속이 필요하지 않다.
 
 ## 8. 서비스 리소스 공통 규칙
 

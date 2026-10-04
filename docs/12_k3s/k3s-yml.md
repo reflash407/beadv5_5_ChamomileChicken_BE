@@ -136,9 +136,6 @@ envFrom:
       name: common-secret
       optional: true
   - secretRef:
-      name: db-secret
-      optional: false
-  - secretRef:
       name: user-secret
       optional: true
 ```
@@ -149,8 +146,7 @@ envFrom:
   - 모든 서비스가 공통으로 참조하는 설정입니다.
 - `<service>-config`, `<service>-secret`
   - 특정 서비스 전용 설정입니다.
-- `db-secret`
-  - DB 접속 정보입니다.
+서비스 DB 접속 정보는 서비스별 Secret에 둔다.
 
 즉, 서비스 manifest의 env 리소스 이름은 `deploy-env.yml`에서 만드는 ConfigMap / Secret 이름과 정확히 맞아야 합니다.
 
@@ -373,7 +369,6 @@ HTTPS 인증서 발급과 `main-tls` Secret 생성 흐름은 `k3s-ssl-ingress.md
 - `common-secret`
 - `<service>-config`
 - `<service>-secret`
-- `db-secret`
 
 ### 3. 이미지 변수
 

@@ -267,7 +267,7 @@ jabaclass.user
 
 | 토픽 | Group ID | 소비 이벤트 |
 |------|----------|------------|
-| `order.events` | `deposit-service` | `ORDER_DEPOSIT_REFUND_REQUESTED`, `ORDER_EXPIRED` |
+| `order.events` | `deposit-service` | `ORDER_DEPOSIT_CAPTURE_REQUESTED`, `ORDER_DEPOSIT_RELEASE_REQUESTED`, `ORDER_DEPOSIT_RETURN_REQUESTED` |
 
 상세는 [deposit.md](./deposit.md) 참고.
 

@@ -1,140 +1,28 @@
-# 05. Payment Service (9001)
+# 05. 결제 API
 
-> 인증 범례 및 공통 응답 형식 → [API_SPEC.md](00-API_SPEC.md)
+## 상품 결제
 
----
+| 메서드와 경로 | 역할 |
+| --- | --- |
+| POST `/api/v1/payments/confirm` | 고객 JWT로 PG 승인 요청 |
+| POST `/api/v1/payments/webhooks` | 외부 결제 웹훅을 받아 내부에 저장된 결제 키로 PG 원거래 조회 |
 
-## 상품 결제 (Product Payment)
+`/confirm` 본문은 `orderId`, `paymentKey`, 정수 원 단위의 `amount`를 받는다. 성공 응답의 `data`에는 `paymentId`, `orderId`, `pgAmount`, `status`, `paidAt`가 포함된다. 잠시 결과를 확정할 수 없으면 `PAYMENT_CONFIRM_PENDING`에 해당하는 오류를 반환한다.
 
-| Method | Path | Auth | 설명 |
-|--------|------|------|------|
-| POST | `/api/v1/payments/prepare` | ✅ JWT | 결제 준비 |
-| POST | `/api/v1/payments/confirm` | ✅ JWT | 결제 승인 (Toss) |
+## 주문 서비스 내부 호출
 
----
+| 메서드와 경로 | 역할 |
+| --- | --- |
+| POST `/api/v1/payments/internal/prepare` | `orderId`, `pgAmount`, `paymentMethod`, `paymentDeadline`으로 결제 준비 |
+| GET `/api/v1/payments/internal/orders/{orderId}` | 주문 ID로 기존 결제 상태 조회 |
+| POST `/api/v1/payments/internal/expire` | 결제 기한이 지난 주문의 결제를 확인하고 가능한 경우 만료 |
+| POST `/api/v1/payments/internal/refunds` | 주문 취소 ID를 사용하는 PG 취소 처리 |
 
-### POST `/api/v1/payments/prepare`
+## 예치금 충전
 
-**Request Body**
-```json
-{
-  "productId": "uuid",
-  "orderId": "uuid",
-  "userId": "uuid",
-  "productUserId": "uuid",
-  "paymentMethod": "CARD | DEPOSIT | HYBRID",
-  "paymentAmount": 30000
-}
-```
+| 메서드와 경로 | 역할 |
+| --- | --- |
+| POST `/api/v1/payments/deposits/prepare` | 예치금 충전 결제 준비. `userId`, `paymentMethod`, `amount` |
+| POST `/api/v1/payments/deposits/confirm` | 예치금 충전 결제 승인. `paymentId`, `paymentKey`, `amount` |
 
-**Response** `201 Created`
-```json
-{
-  "data": {
-    "paymentId": "uuid",
-    "orderId": "uuid",
-    "totalAmount": 40000
-  }
-}
-```
-
----
-
-### POST `/api/v1/payments/confirm`
-
-**Request Body**
-```json
-{
-  "orderId": "uuid",
-  "paymentKey": "toss_payment_key",
-  "amount": 40000
-}
-```
-
-**Response** `200 OK`
-```json
-{
-  "data": {
-    "paymentId": "uuid",
-    "orderId": "uuid",
-    "totalAmount": 40000
-  }
-}
-```
-
----
-
-## 예치금 충전 결제 (Deposit Charge Payment)
-
-| Method | Path | Auth | 설명 |
-|--------|------|------|------|
-| POST | `/api/v1/payments/deposits/prepare` | ✅ JWT | 충전 결제 준비 |
-| POST | `/api/v1/payments/deposits/confirm` | ✅ JWT | 충전 결제 승인 |
-
----
-
-### POST `/api/v1/payments/deposits/prepare`
-
-**Request Body**
-```json
-{
-  "userId": "uuid",
-  "paymentMethod": "CARD",
-  "amount": 50000
-}
-```
-
-**Response** `201 Created`
-```json
-{
-  "data": {
-    "paymentId": "uuid",
-    "amount": 50000
-  }
-}
-```
-
----
-
-### POST `/api/v1/payments/deposits/confirm`
-
-**Request Body**
-```json
-{
-  "paymentId": "uuid",
-  "paymentKey": "toss_payment_key",
-  "amount": 50000
-}
-```
-
-**Response** `200 OK`
-```json
-{
-  "data": {
-    "paymentId": "uuid",
-    "userId": "uuid",
-    "amount": 50000
-  }
-}
-```
-
----
-
-## 내부 API (Internal)
-
-| Method | Path | Auth | 설명 |
-|--------|------|------|------|
-| POST | `/api/v1/payments/internal/refunds` | ⚙️ Internal | 환불 처리 (order → payment) |
-| GET | `/api/v1/payments/internal/refunds/orders/{orderId}` | ⚙️ Internal | 주문별 환불 상세 조회 (order → payment) |
-| GET | `/api/v1/payments/settlement-targets` | ⚙️ Internal | 결제 정산 대상 조회 (커서 페이징, settlement → payment) |
-| GET | `/api/v1/payments/refunds/settlement-targets` | ⚙️ Internal | 환불 정산 대상 조회 (커서 페이징, settlement → payment) |
-
-**Query Parameters** (공통)
-
-| 파라미터 | 타입 | 필수 | 설명 |
-|---------|------|------|------|
-| from | LocalDateTime | ✅ | 조회 시작 시각 |
-| to | LocalDateTime | ✅ | 조회 종료 시각 |
-| cursorUpdatedAt | LocalDateTime | ❌ | 커서 (마지막 updatedAt) |
-| cursorId | UUID | ❌ | 커서 (마지막 ID) |
-| size | int | ❌ | 페이지 크기 (기본 1000) |
+결제 승인과 취소 상태의 의미는 [결제 서비스](../05_payment/payment.md)를 참고한다.

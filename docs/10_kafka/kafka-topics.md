@@ -31,52 +31,30 @@
 
 ### `payment.events` — payment-service 발행
 
-**발행 방식:** Outbox 패턴 (동기 발행)
-**파티션 키:** `paymentId`
+Order는 이 토픽에서 결제 ID와 주문 ID를 대조해 결과를 반영한다.
 
-| eventType | 설명 | Consumer | Group ID |
-|-----------|------|----------|---------|
-| `PAYMENT_COMPLETED` | 결제 승인 완료 | order-service | `order-service` |
-| `PAYMENT_FAILED` | 결제 실패 (PG 거절) | order-service | `order-service` |
-| `PAYMENT_EXPIRED` | 결제 미완료 만료 | order-service | `order-service` |
-
-**페이로드:**
-
-| eventType | 필드 |
-|-----------|------|
-| `PAYMENT_COMPLETED` | `eventId`, `paymentId`, `orderId`, `productId`, `totalAmount`, `occurredAt` |
-| `PAYMENT_FAILED` | `eventId`, `paymentId`, `orderId`, `depositAmount` |
-| `PAYMENT_EXPIRED` | `eventId`, `paymentId`, `orderId`, `depositAmount` |
+| 이벤트 | 소비자가 받는 처리 근거 |
+| --- | --- |
+| `PAYMENT_COMPLETED` | 이벤트 ID, 결제 ID, 주문 ID, PG 금액과 완료 시각 |
+| `PAYMENT_FAILED` | 이벤트 ID, 결제 ID, 주문 ID |
+| `PAYMENT_EXPIRED` | 이벤트 ID, 결제 ID, 주문 ID |
+| `PAYMENT_REFUND_COMPLETED` | 이벤트 ID, 주문 ID, 결제 ID, 취소 ID, 환불 ID, PG 환불액과 완료 시각 |
 
 ---
 
 ### `order.events` — order-service 발행
 
-**발행 방식:** Outbox 패턴 (동기 발행)
-**파티션 키:** `orderId` (전체 이벤트 통일)
+파티션 키는 `orderId`다. 재고와 예치금 처리는 소비 서비스가 동일한 주문 ID에 연결된 자원 상태를 확인한 뒤 적용한다.
 
-| eventType | 설명 | Consumer | Group ID |
-|-----------|------|----------|---------|
-| `ORDER_COMPLETED` | 결제 완료 → 주문 확정 | ai-service | `ai-order-activity` |
-| `ORDER_RESERVATION_CONFIRMED` | 재고 차감 확정 | product-service | `product-service` |
-| `ORDER_RESERVATION_RELEASED` | 재고 예약 해제 (결제 실패/만료/환불) | product-service | `product-service` |
-| `ORDER_REFUNDED` | 환불 완료 → 재고 복구 | product-service | `product-service` |
-| `ORDER_DEPOSIT_REFUND_REQUESTED` | 예치금 환불 요청 (결제 실패/환불 시) | user-service | `deposit-service` |
-| `ORDER_EXPIRED` | 주문 만료 → 예치금 반환 | user-service | `deposit-service` |
-
-**페이로드:**
-
-| eventType | 필드 |
-|-----------|------|
-| `ORDER_COMPLETED` | `eventId`, `orderId`, `userId`, `productId` |
-| `ORDER_RESERVATION_CONFIRMED` | `eventId`, `orderId`, `productUserId` |
-| `ORDER_RESERVATION_RELEASED` | `eventId`, `orderId`, `productUserId` |
-| `ORDER_REFUNDED` | `eventId`, `orderId`, `productUserId` |
-| `ORDER_DEPOSIT_REFUND_REQUESTED` | `eventId`, `orderId`, `userId`, `depositAmount` |
-| `ORDER_EXPIRED` | `eventId`, `orderId`, `userId`, `depositAmount` |
-
-> **`ORDER_RESERVATION_CONFIRMED` / `ORDER_RESERVATION_RELEASED` / `ORDER_REFUNDED`의 `productUserId`:**
-> 상품 스케줄의 실제 사용자 수(또는 예약 상태)를 변경하기 위해 사용. `userId`(구매자)와 다름.
+| 이벤트 | 역할 | 소비 서비스 |
+| --- | --- | --- |
+| `ORDER_COMPLETED` | 주문 완료에 따른 사용자 활동 반영 | AI |
+| `ORDER_STOCK_CONFIRM_REQUESTED` | 예약 좌석 확정 | Product |
+| `ORDER_STOCK_RELEASE_REQUESTED` | 확정 전 예약 좌석 해제 | Product |
+| `ORDER_STOCK_REFUND_REQUESTED` | 환불된 주문의 좌석 처리 | Product |
+| `ORDER_DEPOSIT_CAPTURE_REQUESTED` | 보류 예치금 사용 확정 | User |
+| `ORDER_DEPOSIT_RELEASE_REQUESTED` | 보류 예치금 해제 | User |
+| `ORDER_DEPOSIT_RETURN_REQUESTED` | 완료된 주문 환불의 예치금 반환 | User |
 
 ---
 
@@ -95,11 +73,11 @@
 
 | eventType | 필드 |
 |-----------|------|
-| `SETTLEMENT_PAYMENT_COMPLETED` | `eventId`, `orderId`, `paymentId`, `sellerId`, `productId`, `settlementBaseAmount`, `occurredAt` |
-| `SETTLEMENT_REFUND_COMPLETED` | `eventId`, `orderId`, `paymentId`, `refundId`, `sellerId`, `productId`, `settlementBaseAmount`, `occurredAt` |
+| `SETTLEMENT_PAYMENT_COMPLETED` | `eventId`, `orderId`, `paymentId`, `sellerId`, `productId`, `settlementBaseAmount`, `occurredAt`, `sourceOperationId`, 금액 스냅샷과 수량 |
+| `SETTLEMENT_REFUND_COMPLETED` | `eventId`, `orderId`, `paymentId`, `refundId`, `orderCancellationId`, `sellerId`, `productId`, `settlementBaseAmount`, `occurredAt`, `sourceOperationId`, `quantity` |
 | `USER_SELLER_APPROVED` | `eventId`, `type("SELLER_APPROVED")`, `sellerId`, `approvedAt` |
 
-> **멱등 처리:** settlement-service는 `eventId`를 `SettlementTarget.sourceEventId`(UNIQUE)로 저장해 중복 수신 방어.
+정산 서비스는 이벤트 ID와 원천 업무 키를 함께 확인한다. [원천 적재의 중복 처리](../06_settlement/target-ingestion.md#원천의-식별과-검증)를 참고한다.
 
 ---
 
@@ -172,7 +150,7 @@
 ```
 topic   = order.events
 key     = {orderId}              ← 파티션 결정 키
-header  = eventType: ORDER_RESERVATION_CONFIRMED
+header  = eventType: ORDER_STOCK_CONFIRM_REQUESTED
 value   = {"eventId":"...","orderId":"...","productUserId":"..."}
 ```
 
@@ -270,7 +248,7 @@ Consumer가 같은 이벤트를 중복 수신하는 at-least-once 상황에 대�
 |--------|---------------|
 | order-service | `processed_events` 테이블 + 상태 가드(OrderStatus 체크) |
 | user-service (deposit) | `processed_events` 테이블 |
-| settlement-service | `source_event_id` UNIQUE 제약 (INSERT 중복 시 자연 방어) |
+| settlement-service | 이벤트 ID와 업무 키 고유 제약, 기존 원천 내용 대조 |
 | product-service | `processed_events` 테이블 (재고 변경 핸들러) |
 
 ---

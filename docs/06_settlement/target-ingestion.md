@@ -1,105 +1,21 @@
-# Settlement Target 적재 로직
+# 정산 대상 적재
 
-정산 대상(`SettlementTarget`)은 외부 REST API로 직접 생성하지 않는다. 주문/결제/환불 흐름에서 발행된 Kafka 이벤트를 `settlement` 서비스가 소비해 적재한다.
+정산 API의 `SettlementEventsConsumer`는 Kafka `settlement.events`를 소비한다.
 
-현재 `settlement.events` 토픽에는 정산 타겟 적재 이벤트 외에 `USER_SELLER_APPROVED`도 함께 들어온다. 다만 이 이벤트는 `SettlementTarget` 적재가 아니라 신규 셀러 프로모션 등록에 사용된다.
+| 이벤트 | 처리 |
+| --- | --- |
+| `SETTLEMENT_PAYMENT_COMPLETED` | 결제 완료를 결제 정산 대상으로 적재 |
+| `SETTLEMENT_REFUND_COMPLETED` | 완료된 환불을 환불 정산 대상으로 적재 |
+| `USER_SELLER_APPROVED` | 신규 판매자 프로모션 등록 |
 
-## 전체 흐름
+## 원천의 식별과 검증
 
-```text
-order-service
-  -> settlement.events 발행
-    -> settlement-service / SettlementEventsConsumer
-      -> SettlementTargetEventHandler
-        -> SettlementTarget 저장
-```
+정산 대상에는 이벤트 ID 외에 원천 업무 키인 `sourceOperationId`를 보존한다. 결제는 주문 ID, 환불은 주문 취소 ID를 기본 참조로 사용한다. 같은 이벤트가 중복되거나 같은 업무가 다른 이벤트 ID로 재전달되면 기존 행과 금액, 참조 및 발생 시각을 대조한다. 기존 기록과 데이터가 충돌하면 오류로 처리한다.
 
-## 소비 이벤트
+결제 대상은 정산 기준액과 함께 원래 금액, 판매자 부담 할인, 플랫폼 부담 할인, 수량을 보존한다. 환불 대상은 주문 취소 ID, 원결제 ID, 환불 ID와 기준액을 기록한다. 계산 배치에서 환불을 처리할 때는 원결제 계산을 찾아 해당 거래에 적용했던 수수료 기준을 참조한다.
 
-| 이벤트 타입 | 설명 | 생성 타겟 |
-|-------------|------|-----------|
-| `SETTLEMENT_PAYMENT_COMPLETED` | 결제 완료 후 정산 대상 생성 | `SettlementTargetType.PAYMENT` |
-| `SETTLEMENT_REFUND_COMPLETED` | 환불 완료 후 정산 대상 생성 | `SettlementTargetType.REFUND` |
-| `USER_SELLER_APPROVED` | 신규 셀러 프로모션 등록 | `SettlementTarget` 미생성 |
+## 발생 시각과 적재 시각
 
-## 적재 데이터
+정산 귀속 월은 이벤트의 `occurredAt`을 서울 시간으로 변환해 결정한다. 늦게 도착해도 원천의 귀속 월은 그대로 유지한다. DB의 `created_at`은 이벤트가 적재된 시점을 의미하며, 일배치에서 새로 들어온 대상을 고르는 데 사용한다.
 
-`SettlementTarget`에는 정산 계산에 필요한 원천 정보가 저장된다.
-
-| 필드 | 설명 |
-|------|------|
-| `sourceEventId` | Kafka 이벤트 고유 ID |
-| `sellerId` | 정산 대상 판매자 ID |
-| `orderId` | 주문 ID |
-| `paymentId` | 결제 ID |
-| `refundId` | 환불 ID, 결제 타겟은 `null` |
-| `productId` | 상품 ID |
-| `targetType` | `PAYMENT` 또는 `REFUND` |
-| `settlementMonth` | 정산 귀속 월, `yyyy-MM` |
-| `settlementBaseAmount` | 정산 기준 금액 |
-| `occurredAt` | 결제/환불 발생 시각 |
-| `calculationStatus` | 최초 적재 시 `PENDING` |
-
-## 정산 귀속 월 결정
-
-`settlementMonth`는 기본적으로 이벤트의 `occurredAt`을 기준으로 결정한다.
-다만 월말 이벤트가 Kafka 지연 등으로 다음 달 초에 늦게 도착할 수 있으므로, 다음 달 1일 01:00까지 유예시간을 둔다.
-
-| 조건 | settlementMonth |
-|------|-----------------|
-| 발생월 이벤트가 다음 달 1일 01:00 전까지 수신됨 | 발생월 |
-| 발생월 이벤트가 다음 달 1일 01:00 이후 수신됨 | 수신월 |
-| 발생시각이 수신시각보다 미래 | 수신월 |
-
-예시:
-
-```text
-occurredAt = 2026-04-30 23:59:55
-receivedAt = 2026-05-01 00:59:59
--> settlementMonth = 2026-04
-
-occurredAt = 2026-04-30 23:59:55
-receivedAt = 2026-05-01 01:00:00
--> settlementMonth = 2026-05
-```
-
-## 멱등 처리
-
-Kafka 메시지는 재전달될 수 있으므로 동일 이벤트 중복 적재를 막아야 한다.
-
-현재 멱등 기준은 `SettlementTarget.sourceEventId`다.
-
-```text
-eventId
-  -> SettlementTarget.sourceEventId
-    -> unique constraint
-```
-
-동일 `sourceEventId`가 이미 저장되어 있으면 같은 이벤트가 다시 들어온 것으로 보고 중복 적재하지 않는다.
-
-별도의 이벤트 수신 테이블을 두지 않고, 최종 적재 대상인 `settlement_targets` 테이블의 유니크 제약으로 멱등성을 보장한다.
-
-## 이후 처리
-
-적재된 `SettlementTarget`은 바로 월 정산으로 반영되지 않는다.
-
-```text
-SettlementTarget(PENDING)
-  -> settlementTargetCalculationStep
-    -> SettlementTargetCalculation 생성
-    -> SettlementTarget.calculationStatus = CALCULATED 또는 FAILED
-```
-
-즉 Kafka 소비는 "정산 대상 적재"까지만 담당하고, 실제 수수료/등급/월 정산 계산은 배치가 담당한다.
-
-## 실패 처리
-
-이벤트 payload가 잘못되었거나 필수 값이 없으면 정산 타겟 생성에 실패할 수 있다.
-
-운영 관점에서는 아래 항목을 확인한다.
-
-- Kafka consumer 로그
-- `sourceEventId` 중복 여부
-- `sellerId`, `orderId`, `paymentId`, `productId` 같은 필수 식별자 누락 여부
-- `settlementMonth` 형식
-- `settlementBaseAmount` 부호와 target type 정합성
+월 합계 확정 전에는 일배치가 새 원천을 포함한다. 월 합계 확정 후 도착한 원천을 반영할 때는 [누락분 보정 작업](batch-flow.md#일별-계산)을 사용한다.
